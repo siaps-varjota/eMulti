@@ -4,7 +4,7 @@
 // Cada seção "=== módulo: ... ===" corresponde a um arquivo original.
 // ======================================================================
 
-import { mesesElapsedDosQuadsSelecionadosUniao, colPendencias, colUltimaAtualizacao, limparNomeResponsavel, temAvisoSemVinculo, profissionaisRoster, ehProfissionalComparativoEmulti, EQUIPES, TOTAL_PROF_EMULTI_HEADER, profissionaisPorAtividade, calcularJanelaPeriodo, colIndex, colRespParticipantes, colTotalProfEmulti, createMultiSelect, dateColIndexForList, debounce, displayListName, equipeColIndex, escapeHtml, estadoApp, fmtBRDate, fmtDec, fmtInt, listDatasExpandidas, listDateColIdx, listModel, listMonthFilters, monthOptionLabel, monthOptionValue, monthOptionsForList, monthShortLabel, nomeEhDaEmulti, equipesDaEmultiDoProfissional, normalizeText, parseBRDate, suffixedName, temaEhDiscussaoCasoPts, tipoEhReuniao, toInt, withinPeriod } from './nucleo.js';
+import { tipoCalculo, JANELA_MESES, mesesElapsedDosQuadsSelecionadosUniao, colPendencias, colUltimaAtualizacao, limparNomeResponsavel, temAvisoSemVinculo, profissionaisRoster, ehProfissionalComparativoEmulti, EQUIPES, TOTAL_PROF_EMULTI_HEADER, profissionaisPorAtividade, calcularJanelaPeriodo, colIndex, colRespParticipantes, colTotalProfEmulti, createMultiSelect, dateColIndexForList, debounce, displayListName, equipeColIndex, escapeHtml, estadoApp, fmtBRDate, fmtDec, fmtInt, listDatasExpandidas, listDateColIdx, listModel, listMonthFilters, monthOptionLabel, monthOptionValue, monthOptionsForList, monthShortLabel, nomeEhDaEmulti, equipesDaEmultiDoProfissional, normalizeText, parseBRDate, suffixedName, temaEhDiscussaoCasoPts, tipoEhReuniao, toInt, withinPeriod } from './nucleo.js';
 import { ACAO_M2_FILTER_VALUE, DIAS_SEM_ATENDIMENTO_HEADER, FAIXAS_DIAS_SEM_ATENDIMENTO, PROF_EMULTI_FILTER_VALUE, riscoCfgBusca, buscaAtivaCompute, diasBucketLabel, profissionalBadgeHtml, riscoTableHtml, wireRiscoFiltros } from './abas.js';
 import { latestWb } from './app.js';
 
@@ -1042,7 +1042,7 @@ export function pessoasAtendidasParaMeses(monthValues){
 // ---------- Em comum com o SIAPS ----------
 // A coluna "MÊS SIAPS" diz em QUAIS JANELAS OFICIAIS do SIAPS a pessoa aparece: "AGO" = janela de agosto
 // (mai–ago); "AGO e SET" = aparece na janela de agosto E na de setembro (jun–set). Então, pra comparar com a
-// janela do ÚLTIMO mês do período (o mês escolhido no filtro de Mês; sem mês escolhido, o último mês já
+// janela do ÚLTIMO mês do período (o mês escolhido no filtro de Mês, com a população da janela de 4 meses dele; sem mês escolhido, o último mês já
 // transcorrido do(s) quadrimestre(s)), basta ver se esse mês está citado na célula da pessoa.
 // Retorna {rotulo, pessoas, pessoasTotal, atendimentos, atendimentosTotal, temColuna} — "atendimentos" = Atendimentos
 // + Participações em atividade coletiva dessas pessoas (o mesmo que compõe o numerador do M1) — ou null sem período.
@@ -1063,6 +1063,12 @@ export function comumComSiaps(){
   if(!meses.length) return null;
   meses.sort(function(a,b){ return a-b; });
   var ref = meses[meses.length-1];
+  // População = a MESMA do card: no modo "média" (padrão) o card mostra a janela móvel de JANELA_MESES meses
+  // terminando no mês de referência (ex.: SET = jun+jul+ago+set); no modo "soma", só os meses selecionados.
+  if(tipoCalculo !== 'soma'){
+    meses = [];
+    for(var k = JANELA_MESES-1; k >= 0; k--) meses.push(new Date(ref.getFullYear(), ref.getMonth()-k, 1));
+  }
   var tab = pessoasAtendidasParaMeses(meses.map(monthOptionValue));
   var iSiaps = tab.headers.indexOf('MÊS SIAPS');
   if(iSiaps < 0) return null;
