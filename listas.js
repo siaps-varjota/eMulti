@@ -4,7 +4,7 @@
 // Cada seção "=== módulo: ... ===" corresponde a um arquivo original.
 // ======================================================================
 
-import { colPendencias, colUltimaAtualizacao, limparNomeResponsavel, temAvisoSemVinculo, profissionaisRoster, ehProfissionalComparativoEmulti, EQUIPES, TOTAL_PROF_EMULTI_HEADER, profissionaisPorAtividade, calcularJanelaPeriodo, colIndex, colRespParticipantes, colTotalProfEmulti, createMultiSelect, dateColIndexForList, debounce, displayListName, equipeColIndex, escapeHtml, estadoApp, fmtBRDate, fmtDec, fmtInt, listDatasExpandidas, listDateColIdx, listModel, listMonthFilters, monthOptionLabel, monthOptionValue, monthOptionsForList, monthShortLabel, nomeEhDaEmulti, equipesDaEmultiDoProfissional, normalizeText, parseBRDate, suffixedName, temaEhDiscussaoCasoPts, tipoEhReuniao, toInt, withinPeriod } from './nucleo.js';
+import { mesesElapsedDosQuadsSelecionadosUniao, colPendencias, colUltimaAtualizacao, limparNomeResponsavel, temAvisoSemVinculo, profissionaisRoster, ehProfissionalComparativoEmulti, EQUIPES, TOTAL_PROF_EMULTI_HEADER, profissionaisPorAtividade, calcularJanelaPeriodo, colIndex, colRespParticipantes, colTotalProfEmulti, createMultiSelect, dateColIndexForList, debounce, displayListName, equipeColIndex, escapeHtml, estadoApp, fmtBRDate, fmtDec, fmtInt, listDatasExpandidas, listDateColIdx, listModel, listMonthFilters, monthOptionLabel, monthOptionValue, monthOptionsForList, monthShortLabel, nomeEhDaEmulti, equipesDaEmultiDoProfissional, normalizeText, parseBRDate, suffixedName, temaEhDiscussaoCasoPts, tipoEhReuniao, toInt, withinPeriod } from './nucleo.js';
 import { ACAO_M2_FILTER_VALUE, DIAS_SEM_ATENDIMENTO_HEADER, FAIXAS_DIAS_SEM_ATENDIMENTO, PROF_EMULTI_FILTER_VALUE, riscoCfgBusca, buscaAtivaCompute, diasBucketLabel, profissionalBadgeHtml, riscoTableHtml, wireRiscoFiltros } from './abas.js';
 import { latestWb } from './app.js';
 
@@ -1037,6 +1037,48 @@ export function pessoasAtendidasParaMeses(monthValues){
       return row;
     })
   };
+}
+
+// ---------- Em comum com o SIAPS ----------
+// A coluna "MÊS SIAPS" diz em QUAIS JANELAS OFICIAIS do SIAPS a pessoa aparece: "AGO" = janela de agosto
+// (mai–ago); "AGO e SET" = aparece na janela de agosto E na de setembro (jun–set). Então, pra comparar com a
+// janela do ÚLTIMO mês do período (o mês escolhido no filtro de Mês; sem mês escolhido, o último mês já
+// transcorrido do(s) quadrimestre(s)), basta ver se esse mês está citado na célula da pessoa.
+// Retorna {rotulo, pessoas, pessoasTotal, atendimentos, atendimentosTotal, temColuna} — "atendimentos" = Atendimentos
+// + Participações em atividade coletiva dessas pessoas (o mesmo que compõe o numerador do M1) — ou null sem período.
+var ABREV_MES_SIAPS = ['JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'];
+function mesesCitadosNoMesSiaps(txt){
+  var norm = normalizeText(String(txt||''));
+  var re = /\b(JAN|FEV|MAR|ABR|MAI|JUN|JUL|AGO|SET|OUT|NOV|DEZ)[A-Z]*\b(?:\s*[\/\-]?\s*(\d{4}|\d{2})\b)?/g;
+  var out = [], m;
+  while((m = re.exec(norm))){
+    var ano = m[2] ? (m[2].length === 2 ? 2000 + (+m[2]) : +m[2]) : null;
+    out.push({mes: ABREV_MES_SIAPS.indexOf(m[1]), ano: ano});
+  }
+  return out;
+}
+export function comumComSiaps(){
+  var meses = (estadoApp.refMonthDates && estadoApp.refMonthDates.length)
+    ? estadoApp.refMonthDates.slice() : mesesElapsedDosQuadsSelecionadosUniao();
+  if(!meses.length) return null;
+  meses.sort(function(a,b){ return a-b; });
+  var ref = meses[meses.length-1];
+  var tab = pessoasAtendidasParaMeses(meses.map(monthOptionValue));
+  var iSiaps = tab.headers.indexOf('MÊS SIAPS');
+  if(iSiaps < 0) return null;
+  var r = {rotulo: ABREV_MES_SIAPS[ref.getMonth()]+'/'+ref.getFullYear(), pessoas:0, pessoasTotal:tab.rows.length, atendimentos:0, atendimentosTotal:0, temColuna:false};
+  tab.rows.forEach(function(row){
+    var total = +row[4] || 0;
+    r.atendimentosTotal += total;
+    var txt = row[iSiaps];
+    if(!txt || txt === '—') return;
+    r.temColuna = true;
+    var achou = mesesCitadosNoMesSiaps(txt).some(function(c){
+      return c.mes === ref.getMonth() && (c.ano === null || c.ano === ref.getFullYear());
+    });
+    if(achou){ r.pessoas++; r.atendimentos += total; }
+  });
+  return r;
 }
 
 // Meses disponíveis pro filtro de "Pessoas atendidas": união dos meses

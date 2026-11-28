@@ -6,7 +6,7 @@
 
 import { colPendencias, pendenciaExcluiDoCalculo, pessoasExcluidasPorPendencia, filtrarLinhasPorPendencia, unidadesDisponiveisDasAbas, definirUnidadesSelecionadas, unidadesDasEquipesAtuais, filtrarLinhasPorUnidade, equipeColIndex, colRespParticipantes, nomeEhDaEmultiDasEquipes, nomeEhDaEmultiSelecionada, linhaEntraNaEmulti, anexarMensalNaSerie, CLASS_BANDS_M1, CLASS_BANDS_M1_OV, CLASS_BANDS_M2, CLASS_BANDS_M2_OV, CLASS_BANDS_NOTA_OV, CLASS_PILL_HEX, EQUIPES, JANELA_MESES, LEGEND_M1, LEGEND_M2, OV_LEGEND_M1, OV_LEGEND_M2, OV_LEGEND_NOTA, STORAGE_AVAILABLE, STORAGE_KEY, TREND_MESES, TREND_SEMANAS, anchorMonthDate, animateGauges, anoMs, calcularIndicadoresDoPeriodo, calcularJanelaComOverride, calcularJanelaPeriodo, calcularSerieSemanal, calcularSerieTendencia, classificarDesempenho, classificarM1, classificarM2, colIndex, compCardHeaderHTML, createMultiSelect, criarLigacaoAtividades, criarFiltroResponsavelEmulti, projecaoMesFuturo, escapeHtml, estadoApp, fetchAllSheets, fetchSheetsPorNome, listSheetNames, fetchAtualizacaoSafe, fetchOfficialOverridesSafe, fetchProfissionaisSafe, filtrarLinhasPorEquipe, filtrarAtividadesColetivasPorEquipe, fmtBRDate, fmtDate, fmtDec, fmtInt, init_nucleo_config, init_nucleo_dados, init_nucleo_listas_estado, init_nucleo_periodos, init_nucleo_popovers, init_visual_gauge, init_visual_painel_kpi, isMesFuturo, labelQuadsSelecionados, m1ListNames, m2ListNames, mediaDeMeses, mesMs, mesesDosQuadsSelecionadosUniao, mesesElapsedDosQuadsSelecionadosUniao, monthOptionValue, monthShortLabel, normalizeText, parseBRDate, parseCsv, periodoMesUnico, pillHex, populateAnoQuadSelects, profissionaisRoster, quadCode, quadKeyOfDate, quadShortLabel, quadMs, refMonthLabel, sheetToRows, suffixedName, temaEhDiscussaoCasoPts, tipoEhReuniao, toInt, valoresUnicosOrdenados, withinPeriod } from './nucleo.js';
 import { renderFluxoPacientes, ovMesesHTML, M1_META_THRESHOLDS, M2_META_THRESHOLDS, calcularAnalises, calcularMetasQuadrimestre, calcularPerformanceProfissionais, calcularQuadrimestreAnterior, init_abas_analises_calculo, init_abas_analises_render, init_abas_m1_m2, init_abas_profissionais, ipGaugeCardHTML, ipReadingHTML, metaQuadrimestreHTML, metaQuadrimestreMiniHTML, overviewCardHTML, populateSheetsCache, profListaAtual, renderAnalises, renderPerformanceProfissionais, setupPreliminarToggle, setupTrendInteractivity, sparkline, stackbar } from './abas.js';
-import { gerarPdfDivergenciaOficial, init_listas_atividade_coletiva, pessoasAtendidasParaMeses, renderListsSection } from './listas.js';
+import { comumComSiaps, gerarPdfDivergenciaOficial, init_listas_atividade_coletiva, pessoasAtendidasParaMeses, renderListsSection } from './listas.js';
 
 // ===== módulo: js/app/render.js =====
 // ======================================================================
@@ -114,10 +114,15 @@ export function renderDashboard(record, serieTendencia, performanceProfissionais
     numM1Parts.push({label:'Resultado oficial (sem detalhamento)', value:restoNumM1, color:'#9AA7A0',
       title:'Parte do numerador que vem do resultado oficial do SIAPS dos meses já publicados (e da diferença entre janelas oficiais). O oficial traz só o total, sem separar atendimentos individuais e participações em atividades coletivas.'});
   }
-  var numM1Bar = stackbar(numM1Parts, numM1Gauge, true, true); // 4º parâmetro: mostra a diferença p/ oficial
+  // Em comum com o SIAPS (janela oficial do último mês do período, pela coluna MÊS SIAPS da planilha).
+  // Só aparece se a coluna existir e tiver algum valor; qualquer falha aqui não pode derrubar o painel.
+  var siapsM1 = null;
+  try{ siapsM1 = comumComSiaps(); }catch(e){ siapsM1 = null; }
+  if(siapsM1 && !siapsM1.temColuna) siapsM1 = null;
+  var numM1Bar = stackbar(numM1Parts, numM1Gauge, true, true, siapsM1 ? {rotulo:siapsM1.rotulo, valor:siapsM1.atendimentos, base:siapsM1.atendimentosTotal} : null); // 4º: diferença p/ oficial; 5º: em comum com o SIAPS
   var denM1Bar = stackbar([
       {label:'Pessoas atendidas', value:denM1CalcGauge, color:'#153F35'}
-    ], denM1Gauge, false, true); // 4º parâmetro: mostra a diferença p/ oficial
+    ], denM1Gauge, false, true, siapsM1 ? {rotulo:siapsM1.rotulo, valor:siapsM1.pessoas, base:siapsM1.pessoasTotal} : null); // 4º: diferença p/ oficial; 5º: em comum com o SIAPS
   var numM2Parts = [
       {label:'Atendimentos compartilhados', value:atendCompGauge||0, color:'#3B7DDD', title:DEF_ATEND_COMPARTILHADO},
       {label:'Atividades coletivas compartilhadas', value:atividadesCompGauge, color:'#153F35', title:DEF_AC_COMPARTILHADA},

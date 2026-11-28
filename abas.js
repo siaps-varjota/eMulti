@@ -3227,7 +3227,7 @@ function gaugeCardHTML(title, formula, value, domainMax, bands, gaugeId, valueHt
 
 
 // ---------- Composition bars ----------
-export function stackbar(segments, total, mostrarTotal, mostrarDif){
+export function stackbar(segments, total, mostrarTotal, mostrarDif, comum){
   var t = total || segments.reduce(function(s,x){return s+(x.value||0);},0);
   var bars = segments.map(function(s){
     var pct = t>0 ? (s.value/t*100) : 0;
@@ -3274,6 +3274,14 @@ export function stackbar(segments, total, mostrarTotal, mostrarDif){
       + '<i style="background:transparent"></i>'
       + '<span class="legend-label">Diferença entre preliminar e oficial</span>'
       + '<span class="legend-count">'+sinal+fmtInt(Math.abs(dif))+'<span class="legend-pct">('+sinal+fmtDec(Math.abs(pctDif),1)+'%)</span></span></span>';
+  }
+  // comum: {rotulo, valor, base} — linha "Em comum com o SIAPS": quanto do preliminar também aparece na janela
+  // oficial do SIAPS do último mês do período (coluna MÊS SIAPS; ver comumComSiaps em listas.js). % sobre a base.
+  if(comum && comum.base > 0){
+    legend += '<span class="legend-item legend-total legend-dif legend-comum" title="Pessoas que aparecem tanto no preliminar quanto na janela oficial do SIAPS de '+comum.rotulo+' (coluna MÊS SIAPS).">'
+      + '<i style="background:transparent"></i>'
+      + '<span class="legend-label">Em comum com o SIAPS (janela '+comum.rotulo+')</span>'
+      + '<span class="legend-count">'+fmtInt(comum.valor)+'<span class="legend-pct">('+fmtDec(comum.valor/comum.base*100,1)+'%)</span></span></span>';
   }
   return '<div class="stackbar">'+bars+'</div><div class="legend">'+legend+'</div>';
 }
