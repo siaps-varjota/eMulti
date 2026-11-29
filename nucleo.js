@@ -2640,6 +2640,12 @@ function kpiDonutHTML(value, domainMax, st){
   if(value==null || isNaN(value) || !meta) return '';
   var pct = (value/meta)*100;
   var frac = Math.max(0, Math.min(1, value/meta));
+  // M1 e M2: Ótimo é "maior que" a meta (M1 > 3, M2 > 5), então com o valor (2 casas) IGUAL ou abaixo dela o anel
+  // não pode marcar 100% — trava em 99% até passar da meta. (Desempenho, escala 0–10, continua indo a 100%.)
+  if(domainMax !== 10 && arred2(value) <= meta){
+    pct = Math.min(pct, 99);
+    frac = Math.min(frac, 0.99);
+  }
   var r = 26, c = 2*Math.PI*r;
   // Anel também na cor da borda (st.accent), igual ao número grande —
   // st.badgeText ficou só pro texto do selo "→ Suficiente" etc.
