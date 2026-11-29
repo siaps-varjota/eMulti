@@ -3275,13 +3275,24 @@ export function stackbar(segments, total, mostrarTotal, mostrarDif, comum){
       + '<span class="legend-label">Diferença entre preliminar e oficial</span>'
       + '<span class="legend-count">'+sinal+fmtInt(Math.abs(dif))+'<span class="legend-pct">('+sinal+fmtDec(Math.abs(pctDif),1)+'%)</span></span></span>';
   }
-  // comum: {rotulo, valor, base} — linha "Em comum com o SIAPS": quanto do preliminar também aparece na janela
-  // oficial do SIAPS do último mês do período (coluna MÊS SIAPS; ver comumComSiaps em listas.js). % sobre a base.
-  if(comum && comum.base > 0){
-    legend += '<span class="legend-item legend-total legend-dif legend-comum" title="Pessoas que aparecem tanto no preliminar quanto na janela oficial do SIAPS de '+comum.rotulo+' (coluna MÊS SIAPS).">'
-      + '<i style="background:transparent"></i>'
-      + '<span class="legend-label">Em comum com o SIAPS (janela '+comum.rotulo+')</span>'
-      + '<span class="legend-count">'+fmtInt(comum.valor)+'<span class="legend-pct">('+fmtDec(comum.valor/comum.base*100,1)+'%)</span></span></span>';
+  // comum: {rotulo, valor} — "Em comum com o SIAPS": quanto do preliminar (PEC) também aparece na janela oficial do
+  // SIAPS do último mês do período (coluna MÊS SIAPS; ver comumComSiaps em listas.js). Duas linhas:
+  //   1) valor ÷ total OFICIAL (o número do selo no topo do card, t);
+  //   2) valor ÷ total PRELIMINAR do PEC (soma das parcelas da barra).
+  if(comum && t>0){
+    var somaPec = segments.reduce(function(a, x){ return a + (x.value||0); }, 0);
+    var linhaComum = function(rotulo, base, dica){
+      return '<span class="legend-item legend-total legend-dif legend-comum" title="'+dica+'">'
+        + '<i style="background:transparent"></i>'
+        + '<span class="legend-label">'+rotulo+'</span>'
+        + '<span class="legend-count">'+fmtInt(comum.valor)+'<span class="legend-pct">('+fmtDec(comum.valor/base*100,1)+'%)</span></span></span>';
+    };
+    legend += linhaComum('Em comum com o SIAPS ÷ oficial (janela '+comum.rotulo+')', t,
+      'Em comum com a janela oficial do SIAPS de '+comum.rotulo+' (coluna MÊS SIAPS) dividido pelo total oficial do selo no topo do card.');
+    if(somaPec > 0){
+      legend += linhaComum('Em comum com o SIAPS ÷ preliminar (PEC)', somaPec,
+        'Em comum com a janela oficial do SIAPS de '+comum.rotulo+' dividido pelo total preliminar calculado do PEC (soma da barra).');
+    }
   }
   return '<div class="stackbar">'+bars+'</div><div class="legend">'+legend+'</div>';
 }
