@@ -839,7 +839,7 @@ function janelasInfoDeMeses(meses, jaMeses, jaJanelas){
   });
 }
 
-// Indicadores NÃO consideram quem tem "Óbito" / "MUDOU-SE (SAIU DO TERRITÓRIO)" em Pendências.
+// Indicadores NÃO consideram quem tem "Óbito" / "MUDOU-SE (SAIU DO TERRITÓRIO)" / "Inconsistência" em Pendências.
 // wb (usado nos cálculos) vem já sem essas pessoas; wb.todas guarda a versão completa, que só as
 // listas (populateSheetsCache) usam — assim elas continuam mostrando a pessoa e a coluna Pendências.
 function construirWb(parsedPorAba){

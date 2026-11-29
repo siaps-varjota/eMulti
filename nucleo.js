@@ -1166,7 +1166,7 @@ export function normalizeText(s){
 }
 
 // ---------- Coluna "Pendências" (+ "Última atualização") nas abas Atendimentos e Participantes Ativ. Coletiva ----------
-// Pessoa com "Óbito" ou "MUDOU-SE (SAIU DO TERRITÓRIO)" em Pendências continua aparecendo nas listas
+// Pessoa com "Óbito", "MUDOU-SE (SAIU DO TERRITÓRIO)" ou "Inconsistência(s)" em Pendências continua aparecendo nas listas
 // (com a coluna "Pendências"), mas SAI dos indicadores A PARTIR DO MÊS da "Última atualização":
 // atendimentos/participações de meses anteriores a esse mês continuam contando normalmente.
 export function colPendencias(headers){
@@ -1185,7 +1185,8 @@ export function colUltimaAtualizacao(headers){
 }
 export function pendenciaExcluiDoCalculo(valor){
   var t = normalizeText(valor).replace(/[_\s]+/g,' ');
-  return t.indexOf('OBITO') !== -1 || /MUDOU[- ]?SE/.test(t);
+  // Sai do cálculo: Óbito, Mudou-se e Inconsistência(s). Qualquer outra pendência continua contando normalmente.
+  return t.indexOf('OBITO') !== -1 || /MUDOU[- ]?SE/.test(t) || t.indexOf('INCONSISTEN') !== -1;
 }
 // Pessoas (nome em maiúsculas) cuja Pendências MAIS RECENTE (entre as duas abas, por data do evento; em empate
 // vale a última linha lida) é Óbito / Mudou-se → { NOME: {corte: <1º dia do mês da Última atualização>} }.

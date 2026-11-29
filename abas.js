@@ -1372,7 +1372,7 @@ export function buscaAtivaCompute(){
         var d = parseBRDate(r[iData]);
         if(!nome || !d) return;
         var chave = nome.toUpperCase();
-        if(exclPend[chave]) return; // Óbito / Mudou-se (Pendências): fora da Busca-Ativa
+        if(exclPend[chave]) return; // Óbito / Mudou-se / Inconsistência (Pendências): fora da Busca-Ativa
         if(!pessoasSet[chave]) pessoasSet[chave] = {nome:nome, countPeriodo:0, ultima:null, equipe:'', profissional:'', ultimosProfs:{}, profsJanela:{}, consultasPorProf:{}, ultimaDataPorProf:{}};
         var ps = pessoasSet[chave];
         var profLinha = iProf >= 0 ? String(r[iProf]||"").trim() : '';
