@@ -1996,8 +1996,12 @@ export var PONTOS_POR_CLASSE = {"Regular":0.25, "Suficiente":0.5, "Bom":0.75, "�
 // Tendência conforme a faixa em que a média cai.
 var CLASS_COLOR = {"Regular":"#B5474B", "Suficiente":"#C68A3D", "Bom":"#6B8F71", "Ótimo":"#2F6F5E"};
 
+// As faixas das Notas Metodológicas são "maior que" (Ótimo: M1 > 3 e M2 > 5; 5,00 NÃO é Ótimo). A classificação usa o
+// valor já arredondado a 2 casas, o mesmo que aparece na tela (evita 5,00 virar Ótimo por ruído de ponto flutuante).
+function arred2(v){ return Math.round(v*100 + 1e-9)/100; }
 export function classificarM1(v){
   if(v===null) return "—";
+  v = arred2(v);
   if(v>3) return "Ótimo";
   if(v>2) return "Bom";
   if(v>1) return "Suficiente";
@@ -2006,6 +2010,7 @@ export function classificarM1(v){
 
 export function classificarM2(v){
   if(v===null) return "—";
+  v = arred2(v);
   if(v>5) return "Ótimo";
   if(v>2.5) return "Bom";
   if(v>1) return "Suficiente";

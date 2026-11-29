@@ -2442,7 +2442,7 @@ function fmtDecMeta(n){
   return (Math.round(n*10)/10).toLocaleString('pt-BR', {minimumFractionDigits:1, maximumFractionDigits:1});
 }
 
-// Separa "Bom (M1 ≥ 2,00)" em nome ("Bom") e regra ("M1 ≥ 2,00").
+// Separa "Bom (M1 > 2,00)" em nome ("Bom") e regra ("M1 > 2,00").
 function metaSplitLabel(label){
   var m = /^(.*?)\s*\((.*)\)\s*$/.exec(label || '');
   return m ? {nome: m[1], regra: m[2]} : {nome: label || '', regra: ''};
@@ -2686,7 +2686,9 @@ export function calcularMetasQuadrimestre(numerador, denominador, thresholds, un
   var janelas = (opcoes && opcoes.janelas && opcoes.janelas.length>1) ? opcoes.janelas : null;
   var isM2 = !!(opcoes && opcoes.somaNoDenominador);
   var cards = thresholds.map(function(t){
-    var alvo = Math.ceil(t.value*denominador);
+    // Faixa é "MAIOR QUE" o limite (Nota Metodológica: Ótimo M1 > 3, M2 > 5), comparando o resultado já arredondado
+    // a 2 casas (como aparece na tela): o alvo é o menor numerador cujo resultado arredondado fica ACIMA do limite.
+    var alvo = Math.ceil((t.value + (isM2 ? 0.00005 : 0.005))*denominador - 1e-9);
     var faltam = Math.max(0, alvo-(numerador||0));
     var porMes = [];
     var divisao = null;
@@ -2694,7 +2696,7 @@ export function calcularMetasQuadrimestre(numerador, denominador, thresholds, un
     // janela, então o que falta sai dessa mesma conta (e não de alvo - numerador
     // médios). O alvo acompanha, pra barra de progresso e o "atual/alvo" baterem.
     if(janelas){
-      var rJ = faltaMediaJanelas(janelas, isM2 ? t.value*100 : t.value, false, isM2);
+      var rJ = faltaMediaJanelas(janelas, (isM2 ? t.value*100 : t.value) + 0.005, false, isM2); // +0,005: "maior que" o limite com 2 casas
       if(rJ){
         faltam = rJ.faltam;
         porMes = rJ.porMes || [];
@@ -2723,13 +2725,13 @@ export function calcularMetasQuadrimestre(numerador, denominador, thresholds, un
 }
 
 export var M1_META_THRESHOLDS = [
-  {value:2,   label:'Bom (M1 ≥ 2,00)',   color:'var(--arc-bom)'},
-  {value:3,   label:'Ótimo (M1 ≥ 3,00)', color:'var(--arc-otimo)'}
+  {value:2,   label:'Bom (M1 > 2,00)',   color:'var(--arc-bom)'},
+  {value:3,   label:'Ótimo (M1 > 3,00)', color:'var(--arc-otimo)'}
 ];
 
 export var M2_META_THRESHOLDS = [
-  {value:0.025, label:'Bom (M2 ≥ 2,50%)',  color:'var(--arc-bom)'},
-  {value:0.05,  label:'Ótimo (M2 ≥ 5,00%)', color:'var(--arc-otimo)'}
+  {value:0.025, label:'Bom (M2 > 2,50%)',  color:'var(--arc-bom)'},
+  {value:0.05,  label:'Ótimo (M2 > 5,00%)', color:'var(--arc-otimo)'}
 ];
 
 // Código que rodava no carregamento (ordem original preservada pelo main.js)
@@ -3127,7 +3129,7 @@ export function ovMesesHTML(kind, pontos, larga){
       subTitle = p.denominadorProjetado ? 'Denominador projetado: média dos últimos 4 meses completos ('+p.denominadorProjecaoLabel+')' : '';
     } else if(kind === 'm2'){
       classe = classificarM2(p.m2);
-      valor = p.m2!=null ? fmtDec(p.m2,1)+'%' : '—';
+      valor = p.m2!=null ? fmtDec(p.m2,2)+'%' : '—';
       valor += mensalValorHTML(p.mensal && p.mensal.m2, p.mensal && p.mensal.denM2, 1, '%');
       sub = '<span style="white-space:nowrap">'+fmtInt(p.numeradorM2)+mensalParenHTML(p.mensal && p.mensal.numM2)+'</span> ÷ <span style="white-space:nowrap">'+fmtInt(p.denominadorM2)+mensalParenHTML(p.mensal && p.mensal.denM2)+'</span>';
       oficial = p.m2Oficial;

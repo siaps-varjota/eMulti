@@ -186,9 +186,9 @@ export function renderDashboard(record, serieTendencia, performanceProfissionais
       })
     + overviewCardHTML({
         iconKind:'users', title:'M2 — Ações Interprofissionais', classe:d.classificacaoM2,
-        value:d.m2, domainMax:8, decimals:1, suffix:'%', bands:CLASS_BANDS_M2_OV, gaugeId:'ovGaugeM2',
-        valueTxt:fmtDec(d.m2,1)+'%', valueCap:fmtInt(numM2Gauge)+' compartilhadas ÷ '+fmtInt(denM2Gauge)+' ações',
-        ringTxt:fmtDec(d.m2,1),
+        value:d.m2, domainMax:8, decimals:2, suffix:'%', bands:CLASS_BANDS_M2_OV, gaugeId:'ovGaugeM2',
+        valueTxt:fmtDec(d.m2,2)+'%', valueCap:fmtInt(numM2Gauge)+' compartilhadas ÷ '+fmtInt(denM2Gauge)+' ações',
+        ringTxt:fmtDec(d.m2,2),
         anterior:quadAnterior.m2, legend:OV_LEGEND_M2,
         mesesKind:'m2', meses:ultimos4Meses, metaCards:metaM2.cards
       })
