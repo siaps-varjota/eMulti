@@ -2658,8 +2658,13 @@ var KPI_META_OTIMA = {4:3, 8:5, 10:10};
 function kpiDonutHTML(value, domainMax, st){
   var meta = KPI_META_OTIMA[domainMax];
   if(value==null || isNaN(value) || !meta) return '';
-  var pct = (value/meta)*100;
-  var frac = Math.max(0, Math.min(1, value/meta));
+  // 100% só quando a meta Ótimo é de fato atingida: M1 e M2 exigem valor MAIOR que a meta
+  // (> 3 e > 5%); a nota de Desempenho (escala 0–10) chega a 100% em 10. Abaixo disso o
+  // percentual é truncado (nunca arredonda pra cima) e fica no máximo em 99% — ex.: M2 4,99%
+  // = 99%, não 100%.
+  var otimoAtingido = (domainMax===10) ? (value >= meta) : (value > meta);
+  var pct = otimoAtingido ? 100 : Math.min(99, Math.max(0, Math.floor((value/meta)*100 + 1e-9)));
+  var frac = pct/100;
   var r = 26, c = 2*Math.PI*r;
   // Anel também na cor da borda (st.accent), igual ao número grande —
   // st.badgeText ficou só pro texto do selo "→ Suficiente" etc.
