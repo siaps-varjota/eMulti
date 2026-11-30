@@ -2024,9 +2024,10 @@ export function gerarPdfDivergenciaOficial(serieTendencia){
     if(dif==null) return;
     stat.meses++;
     stat.somaAbs += Math.abs(dif);
+    // Todo mês comparado entra no Pareto, inclusive o que bateu (barra zerada).
+    stat.itensPareto.push({label:mesLabel, valor:Math.abs(dif)});
     if(fmtDec(Math.abs(dif),2) === fmtDec(0,2)) return; // sem divergência (bateu na 2ª casa exibida)
     stat.divergentes++;
-    stat.itensPareto.push({label:mesLabel, valor:Math.abs(dif)});
     if(dif > 0){ stat.paraMais.n++; stat.paraMais.soma += dif; }
     else { stat.paraMenos.n++; stat.paraMenos.soma += Math.abs(dif); }
   }
