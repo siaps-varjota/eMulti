@@ -921,6 +921,25 @@ export function sincronizarListas(){
 }
 window.addEventListener('emulti:sincronizar-listas', function(){ sincronizarListas(); });
 
+// true depois que a 1ª leitura COMPLETA da planilha terminou (latestRawSheets com todas as abas).
+var cacheCompleto = false;
+
+// Trocar Equipe / Equipe-Unidade NÃO precisa baixar a planilha de novo: as abas brutas já estão em
+// latestRawSheets (sem filtro de equipe) e os dados oficiais são indexados por equipe. Então só refaz
+// o workbook filtrado e recalcula — instantâneo, sem rede. Sem cache (ou em caso de erro), cai no
+// fetchAndLoad() de sempre.
+function reaplicarFiltroComCache(atualizarUnidades){
+  if(!cacheCompleto || !latestRawSheets || !Object.keys(latestRawSheets).length){ fetchAndLoad(); return; }
+  try{
+    if(atualizarUnidades) atualizarOpcoesUnidade(unidadesDisponiveisDasAbas(latestRawSheets));
+    latestWb = construirWb(Object.assign({}, latestRawSheets));
+    aplicarMesReferencia(true);
+  }catch(err){
+    try{ console.error('[painel] falha ao reaplicar filtro com cache, relendo a planilha:', err); }catch(e){}
+    fetchAndLoad();
+  }
+}
+
 export function fetchAndLoad(){
   refreshBtn.classList.add('loading');
   refreshBtn.disabled = true;
@@ -957,6 +976,7 @@ export function fetchAndLoad(){
       atualizarOpcoesUnidade(unidadesDisponiveisDasAbas(parsedPorAba));
       var wb = construirWb(parsedPorAba);
       latestWb = wb;
+      cacheCompleto = true;
       aplicarMesReferencia(true);
     })
     .catch(function(err){
@@ -989,8 +1009,8 @@ function renderEquipeSwitcher(){
     onChange: function(keys){
       estadoApp.currentEquipes = keys[0] === TODAS_KEY ? EQUIPES.slice()
         : EQUIPES.filter(function(eq){ return eq.key === keys[0]; });
-      document.getElementById('statusState').style.display = '';
-      fetchAndLoad();
+      if(!cacheCompleto) document.getElementById('statusState').style.display = '';
+      reaplicarFiltroComCache(true);
     }
   });
   equipeMs.setOptions(
@@ -1027,8 +1047,8 @@ function renderUnidadeSwitcher(){
     onChange: function(keys){
       unidadesSelecionadasUi = keys.slice();
       definirUnidadesSelecionadas(unidadesSelecionadasUi, unidadesDasEquipesAtuais(todasUnidades));
-      document.getElementById('statusState').style.display = '';
-      fetchAndLoad();
+      if(!cacheCompleto) document.getElementById('statusState').style.display = '';
+      reaplicarFiltroComCache(false);
     }
   });
   unidadeMsInst.setOptions([]);

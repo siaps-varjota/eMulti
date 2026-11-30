@@ -2544,22 +2544,42 @@ export function createMultiSelect(container, cfg){
     });
   }
 
+  // Aplicação do filtro SEM travar a tela: o clique atualiza o visual na hora
+  // (marca/desmarca, fecha o painel) e o recálculo pesado do painel (onChange)
+  // roda DEPOIS, num timer — assim o navegador consegue pintar antes de
+  // bloquear a thread. No modo multi, vários cliques seguidos viram UM só
+  // recálculo (debounce); fechar o painel aplica na hora.
+  var commitTimer = null, commitPending = false;
+  function commit(){
+    if(commitTimer){ clearTimeout(commitTimer); commitTimer = null; }
+    if(!commitPending) return;
+    commitPending = false;
+    if(cfg.onChange) cfg.onChange(state.selected.slice());
+  }
+  function scheduleCommit(ms){
+    commitPending = true;
+    if(commitTimer) clearTimeout(commitTimer);
+    commitTimer = setTimeout(commit, ms);
+  }
+
   function setSelected(values, silent){
     state.selected = values;
     render();
-    if(!silent && cfg.onChange) cfg.onChange(state.selected.slice());
+    if(!silent) scheduleCommit(cfg.multi ? 500 : 40);
   }
 
   btn.addEventListener('click', function(){
     state.isOpen = !state.isOpen;
     state.searchTerm = '';
     render();
+    if(!state.isOpen && commitPending) scheduleCommit(40); // fechou: aplica já
   });
   document.addEventListener('mousedown', function(e){
     if(state.isOpen && !container.contains(e.target)){
       state.isOpen = false;
       state.searchTerm = '';
       render();
+      if(commitPending) scheduleCommit(40); // clicou fora: aplica já
     }
   });
 
