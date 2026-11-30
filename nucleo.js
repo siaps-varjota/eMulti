@@ -670,8 +670,8 @@ export function calcularIndicadoresDoPeriodo(wb, periodo){
   // foi encontrada, o filtro fica DESLIGADO (conta tudo, comportamento
   // antigo) em vez de zerar o M1 silenciosamente.
   var iAtProf = colIndex(atHeader, "profissional");
-  var filtroProfEmultiAtendAtivo = FILTRAR_PROFISSIONAL_PELO_ROSTER && profissionaisRoster.length > 0 && iAtProf >= 0;
-  if(!filtroProfEmultiAtendAtivo && FILTRAR_PROFISSIONAL_PELO_ROSTER){
+  var filtroProfEmultiAtendAtivo = profissionaisRoster.length > 0 && iAtProf >= 0;
+  if(!filtroProfEmultiAtendAtivo){
     console.warn('[Atendimentos] filtro de profissional eMulti desativado (roster PROFISSIONAIS vazio ou coluna "profissional" não encontrada no cabeçalho) — contando todos os atendimentos do período, sem checar profissional. cabeçalho real:', atHeader,
       '| iAtProf='+iAtProf, '| profissionaisRoster.length='+profissionaisRoster.length);
   }
@@ -718,8 +718,8 @@ export function calcularIndicadoresDoPeriodo(wb, periodo){
   // DESLIGADO (conta todas as participações, comportamento antigo) em
   // vez de zerar tudo silenciosamente — avisa no console pra facilitar
   // diagnóstico.
-  var filtroProfEmultiAtivo = FILTRAR_PROFISSIONAL_PELO_ROSTER && profissionaisRoster.length > 0 && iPProfCols.length > 0;
-  if(!filtroProfEmultiAtivo && FILTRAR_PROFISSIONAL_PELO_ROSTER){
+  var filtroProfEmultiAtivo = profissionaisRoster.length > 0 && iPProfCols.length > 0;
+  if(!filtroProfEmultiAtivo){
     console.warn('[Participantes Ativ. Coletiva] filtro de profissional eMulti desativado (roster PROFISSIONAIS vazio ou colunas "Responsavel Atividade"/"Profissional 1..5" não encontradas no cabeçalho) — contando todas as participações coletivas do período, sem checar profissional. cabeçalho real:', partHeader,
       '| iPProfCols='+JSON.stringify(iPProfCols), '| profissionaisRoster.length='+profissionaisRoster.length);
   }
@@ -1416,12 +1416,6 @@ var PROFISSIONAIS_SHEET_NAME = "PROFISSIONAIS";
 // lista de {nome, equipeKey, categoria} — uma entrada por
 // profissional+equipe cadastrados na aba (um profissional que atua em
 // 2 equipes gera 2 entradas, uma pra cada).
-// FILTRO DE PROFISSIONAL PELO CADASTRO (aba PROFISSIONAIS) NO CÁLCULO PRELIMINAR DO M1.
-// false (atual) = confia na EQUIPE da própria planilha (cada atendimento/participação já vem atribuído à eMulti pela
-// coluna de equipe): o profissional que atendeu pela eMulti num mês antigo conta mesmo que HOJE não esteja mais no
-// cadastro ou tenha trocado de equipe. true = volta à regra antiga (só conta quem está hoje na aba PROFISSIONAIS),
-// que subestimava meses passados (ex.: dez/2025 com 222 de 673 atendimentos detalhados).
-export var FILTRAR_PROFISSIONAL_PELO_ROSTER = false;
 export var profissionaisRoster = [];
 // Leitura da lista da aba PROFISSIONAIS por scripts fora do grafo de módulos (ex.: agenda.js).
 if(typeof window !== 'undefined') window.__emultiRoster = function(){ return profissionaisRoster; };
@@ -1452,7 +1446,7 @@ export function nomeEhDaEmulti(nome){
 // ou sem coluna de responsável o filtro fica inativo (ok sempre true), como os demais.
 export function criarFiltroResponsavelEmulti(headerRow){
   var iResp = colRespParticipantes(headerRow);
-  var ativo = FILTRAR_PROFISSIONAL_PELO_ROSTER && profissionaisRoster.length > 0 && iResp >= 0;
+  var ativo = profissionaisRoster.length > 0 && iResp >= 0;
   return {
     ativo: ativo,
     ok: function(r){ return !ativo || nomeEhDaEmulti(r[iResp]); }
@@ -2646,12 +2640,6 @@ function kpiDonutHTML(value, domainMax, st){
   if(value==null || isNaN(value) || !meta) return '';
   var pct = (value/meta)*100;
   var frac = Math.max(0, Math.min(1, value/meta));
-  // M1 e M2: Ótimo é "maior que" a meta (M1 > 3, M2 > 5), então com o valor (2 casas) IGUAL ou abaixo dela o anel
-  // não pode marcar 100% — trava em 99% até passar da meta. (Desempenho, escala 0–10, continua indo a 100%.)
-  if(domainMax !== 10 && arred2(value) <= meta){
-    pct = Math.min(pct, 99);
-    frac = Math.min(frac, 0.99);
-  }
   var r = 26, c = 2*Math.PI*r;
   // Anel também na cor da borda (st.accent), igual ao número grande —
   // st.badgeText ficou só pro texto do selo "→ Suficiente" etc.
