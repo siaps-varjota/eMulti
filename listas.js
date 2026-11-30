@@ -1080,7 +1080,10 @@ export function comumComSiaps(){
     if(!txt || txt === '—') return;
     r.temColuna = true;
     var achou = mesesCitadosNoMesSiaps(txt).some(function(c){
-      return c.mes === ref.getMonth() && (c.ano === null || c.ano === ref.getFullYear());
+      // Na planilha, mês SEM ano é do ano corrente (ex.: "SET" = set/2026) e mês de anos anteriores vem com o ano
+      // ("SET 25" = set/2025; "OUT 25/NOV 25/DEZ 25"). Por isso "SET" e "SET 25" são janelas diferentes.
+      var anoCelula = c.ano === null ? new Date().getFullYear() : c.ano;
+      return c.mes === ref.getMonth() && anoCelula === ref.getFullYear();
     });
     if(achou){ r.pessoas++; r.atendimentos += total; }
   });
