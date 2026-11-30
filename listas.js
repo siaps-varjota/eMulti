@@ -2008,7 +2008,7 @@ export function gerarPdfDivergenciaOficial(serieTendencia){
     alert('Não foi possível carregar a biblioteca de geração de PDF (verifique a conexão com a internet) — tente novamente.');
     return;
   }
-  var linhas = [];
+  var linhas = [], linhasM1 = [], linhasM2 = [];
   // Estatísticas de divergência por indicador — usadas no comentário
   // logo abaixo da tabela (qual indicador diverge mais vezes, a
   // divergência média de cada um, e o detalhamento de quantas dessas
@@ -2041,7 +2041,7 @@ export function gerarPdfDivergenciaOficial(serieTendencia){
       registrarDivergencia(statM1, difM1, mesLabel);
       var difNumM1 = (p.numeradorM1!=null && p.numeradorM1Calculado!=null) ? (p.numeradorM1 - p.numeradorM1Calculado) : null;
       var difDenM1 = (p.denominadorM1!=null && p.denominadorM1Calculado!=null) ? (p.denominadorM1 - p.denominadorM1Calculado) : null;
-      linhas.push([
+      linhas.push(1); linhasM1.push([
         mesLabel, 'M1',
         fmtInt(p.numeradorM1Calculado)+' / '+fmtInt(p.denominadorM1Calculado), p.m1Calculado!=null ? fmtDec(p.m1Calculado,2) : '—',
         fmtInt(p.numeradorM1)+' / '+fmtInt(p.denominadorM1), p.m1!=null ? fmtDec(p.m1,2) : '—',
@@ -2054,7 +2054,7 @@ export function gerarPdfDivergenciaOficial(serieTendencia){
       registrarDivergencia(statM2, difM2, mesLabel);
       var difNumM2 = (p.numeradorM2!=null && p.numeradorM2Calculado!=null) ? (p.numeradorM2 - p.numeradorM2Calculado) : null;
       var difDenM2 = (p.denominadorM2!=null && p.denominadorM2Calculado!=null) ? (p.denominadorM2 - p.denominadorM2Calculado) : null;
-      linhas.push([
+      linhas.push(1); linhasM2.push([
         mesLabel, 'M2',
         fmtInt(p.numeradorM2Calculado)+' / '+fmtInt(p.denominadorM2Calculado), p.m2Calculado!=null ? fmtDec(p.m2Calculado,2)+'%' : '—',
         fmtInt(p.numeradorM2)+' / '+fmtInt(p.denominadorM2), p.m2!=null ? fmtDec(p.m2,2)+'%' : '—',
@@ -2074,92 +2074,39 @@ export function gerarPdfDivergenciaOficial(serieTendencia){
   var pageHeight = doc.internal.pageSize.getHeight();
   var margin = 28;
 
-  doc.setFillColor(21,63,53);
-  doc.rect(0,0,pageWidth,64,'F');
-  doc.setTextColor(238,243,234);
-  doc.setFont('helvetica','bold');
-  doc.setFontSize(15);
-  doc.text('Painel eMulti — Divergência: calculado × oficial', margin, 26);
-  doc.setFont('helvetica','normal');
-  doc.setFontSize(10);
-  doc.setTextColor(159,192,174);
-  doc.text(equipeLabel, margin, 42);
-  doc.setFontSize(8.5);
-  doc.text('Gerado em '+new Date().toLocaleString('pt-BR'), pageWidth-margin, 26, {align:'right'});
+  function cabecalhoPagina(titulo){
+    doc.setFillColor(21,63,53);
+    doc.rect(0,0,pageWidth,64,'F');
+    doc.setTextColor(238,243,234);
+    doc.setFont('helvetica','bold');
+    doc.setFontSize(15);
+    doc.text(titulo, margin, 26);
+    doc.setFont('helvetica','normal');
+    doc.setFontSize(10);
+    doc.setTextColor(159,192,174);
+    doc.text(equipeLabel, margin, 42);
+    doc.setFontSize(8.5);
+    doc.text('Gerado em '+new Date().toLocaleString('pt-BR'), pageWidth-margin, 26, {align:'right'});
+  }
 
-  var y = 84;
-  doc.setTextColor(21,63,53);
-  doc.setFont('helvetica','bold');
-  doc.setFontSize(13);
-  doc.text('Calculado pelo painel × Oficial (aba Q2-26)', margin, y);
-  y += 16;
-  doc.setFont('helvetica','normal');
-  doc.setFontSize(9);
-  doc.setTextColor(81,96,90);
-  doc.text('M1 = atendimentos por pessoa (numerador ÷ denominador). M2 = % de ações compartilhadas (numerador ÷ denominador × 100). Todas as diferenças = oficial - calculado.', margin, y);
-  y += 14;
-
-  doc.autoTable({
-    startY: y,
-    head: [['Mês','Indicador','Numerador/Denominador (calculado)','Valor (calculado)','Numerador/Denominador (oficial)','Valor (oficial)','Dif. numerador','Dif. denominador','Diferença']],
-    body: linhas,
-    theme: 'grid',
-    margin: {left:margin, right:margin, bottom:34},
-    styles: {font:'helvetica', fontSize:8.6, cellPadding:4, overflow:'linebreak', textColor:[19,36,31], lineColor:[220,228,214], lineWidth:0.5},
-    headStyles: {fillColor:[21,63,53], textColor:255, fontStyle:'bold'},
-    alternateRowStyles: {fillColor:[241,244,238]},
-    didDrawPage: function(){
-      doc.setFontSize(8);
-      doc.setTextColor(150,158,152);
-      doc.text('Página '+doc.internal.getCurrentPageInfo().pageNumber, pageWidth-margin, pageHeight-14, {align:'right'});
-    }
-  });
-
-  // ---- Comentário: indicador com mais divergência + médias + detalhe "para mais"/"para menos" ----
   var mediaM1 = statM1.meses ? (statM1.somaAbs/statM1.meses) : null;
   var mediaM2 = statM2.meses ? (statM2.somaAbs/statM2.meses) : null;
-  var comentario;
-  if(statM1.divergentes === 0 && statM2.divergentes === 0){
-    comentario = 'Nenhum mês apresentou divergência entre o valor calculado pelo painel e o valor oficial — M1 e M2 bateram em todos os meses comparados.';
-  } else if(statM1.divergentes > statM2.divergentes){
-    comentario = 'M1 é o indicador com maior número de divergências ('+statM1.divergentes+' de '+statM1.meses+' meses, contra '+statM2.divergentes+' de '+statM2.meses+' em M2).';
-  } else if(statM2.divergentes > statM1.divergentes){
-    comentario = 'M2 é o indicador com maior número de divergências ('+statM2.divergentes+' de '+statM2.meses+' meses, contra '+statM1.divergentes+' de '+statM1.meses+' em M1).';
-  } else {
-    comentario = 'M1 e M2 empatam no número de meses com divergência ('+statM1.divergentes+' de '+statM1.meses+' meses cada).';
-  }
-  comentario += ' Divergência média (oficial - calculado, em módulo) — M1: '+(mediaM1!=null ? fmtDec(mediaM1,2) : '—')
-    +' | M2: '+(mediaM2!=null ? fmtDec(mediaM2,2)+'%' : '—')+'.';
-
-  // "Para mais" = valor oficial ACIMA do calculado pelo painel (oficial
-  // > calculado); "para menos" = oficial ABAIXO do calculado. A média
-  // de cada lado usa só os meses daquele lado (não conta os meses sem
-  // divergência).
+  // "Para mais" = oficial ACIMA do calculado; "para menos" = oficial ABAIXO. A média de cada lado usa só os
+  // meses daquele lado (não conta os meses sem divergência).
   function detalheDirecao(stat, sufixo){
     var mediaMais = stat.paraMais.n ? (stat.paraMais.soma/stat.paraMais.n) : null;
     var mediaMenos = stat.paraMenos.n ? (stat.paraMenos.soma/stat.paraMenos.n) : null;
     return 'para mais: '+stat.paraMais.n+' mês(es)'+(mediaMais!=null ? ' (média +'+fmtDec(mediaMais,2)+sufixo+')' : '')
       +'; para menos: '+stat.paraMenos.n+' mês(es)'+(mediaMenos!=null ? ' (média -'+fmtDec(mediaMenos,2)+sufixo+')' : '');
   }
-  comentario += ' Detalhamento M1 — '+detalheDirecao(statM1, '')+'.';
-  comentario += ' Detalhamento M2 — '+detalheDirecao(statM2, '%')+'.';
-
-  var yComentario = (doc.lastAutoTable ? doc.lastAutoTable.finalY : y) + 22;
-  var linhasComentario = doc.splitTextToSize(comentario, pageWidth-margin*2);
-  var alturaComentario = 14 + 12*linhasComentario.length;
-  if(yComentario + alturaComentario > pageHeight - margin){
-    doc.addPage();
-    yComentario = margin + 10;
+  function comentarioIndicador(nome, stat, media, sufixo){
+    if(!stat.meses) return 'Sem meses com dado oficial para '+nome+'.';
+    var t = stat.divergentes === 0
+      ? nome+' bateu com o oficial em todos os '+stat.meses+' meses comparados.'
+      : nome+' divergiu em '+stat.divergentes+' de '+stat.meses+' meses.';
+    return t+' Divergência média (oficial - calculado, em módulo): '+(media!=null ? fmtDec(media,2)+sufixo : '—')
+      +'. Detalhamento — '+detalheDirecao(stat, sufixo)+'.';
   }
-  doc.setFont('helvetica','bold');
-  doc.setFontSize(9.5);
-  doc.setTextColor(21,63,53);
-  doc.text('Resumo da divergência', margin, yComentario);
-  yComentario += 14;
-  doc.setFont('helvetica','normal');
-  doc.setFontSize(8.8);
-  doc.setTextColor(81,96,90);
-  doc.text(linhasComentario, margin, yComentario);
 
   // ---- Gráfico de Pareto: uma página por indicador, com todos os meses ----
   // divergentes ordenados do maior pro menor desvio, mais a curva de %
@@ -2274,8 +2221,55 @@ export function gerarPdfDivergenciaOficial(serieTendencia){
     doc.text('Página '+doc.internal.getCurrentPageInfo().pageNumber, pageWidth-margin, pageHeight-14, {align:'right'});
   }
 
-  paginaParetoIndicador('M1', statM1, [58,120,102], function(v){ return fmtDec(v,2); });
-  paginaParetoIndicador('M2', statM2, [58,120,102], function(v){ return fmtDec(v,2)+'%'; });
+  // Ordem do PDF: tabela M1 → Pareto M1 → tabela M2 → Pareto M2.
+  var primeiraSecao = true;
+  function secaoTabela(nome, descricao, corpo, stat, media, sufixo, fmtValor){
+    if(!corpo.length) return;
+    if(!primeiraSecao) doc.addPage();
+    cabecalhoPagina(primeiraSecao ? 'Painel eMulti — Divergência: calculado × oficial' : 'Painel eMulti — Divergência: calculado × oficial ('+nome+')');
+    primeiraSecao = false;
+    var y = 84;
+    doc.setTextColor(21,63,53);
+    doc.setFont('helvetica','bold');
+    doc.setFontSize(13);
+    doc.text(nome+' — Calculado pelo painel × Oficial (aba Q2-26)', margin, y);
+    y += 16;
+    doc.setFont('helvetica','normal');
+    doc.setFontSize(9);
+    doc.setTextColor(81,96,90);
+    doc.text(descricao+' Todas as diferenças = oficial - calculado.', margin, y);
+    y += 14;
+    doc.autoTable({
+      startY: y,
+      head: [['Mês','Indicador','Numerador/Denominador (calculado)','Valor (calculado)','Numerador/Denominador (oficial)','Valor (oficial)','Dif. numerador','Dif. denominador','Diferença']],
+      body: corpo,
+      theme: 'grid',
+      margin: {left:margin, right:margin, bottom:34},
+      styles: {font:'helvetica', fontSize:8.6, cellPadding:4, overflow:'linebreak', textColor:[19,36,31], lineColor:[220,228,214], lineWidth:0.5},
+      headStyles: {fillColor:[21,63,53], textColor:255, fontStyle:'bold'},
+      alternateRowStyles: {fillColor:[241,244,238]},
+      didDrawPage: function(){
+        doc.setFontSize(8);
+        doc.setTextColor(150,158,152);
+        doc.text('Página '+doc.internal.getCurrentPageInfo().pageNumber, pageWidth-margin, pageHeight-14, {align:'right'});
+      }
+    });
+    var linhasComentario = doc.splitTextToSize(comentarioIndicador(nome, stat, media, sufixo), pageWidth-margin*2);
+    var yC = doc.lastAutoTable.finalY + 22;
+    if(yC + 14 + 12*linhasComentario.length > pageHeight - margin){ doc.addPage(); yC = margin + 10; }
+    doc.setFont('helvetica','bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(21,63,53);
+    doc.text('Resumo da divergência — '+nome, margin, yC);
+    yC += 14;
+    doc.setFont('helvetica','normal');
+    doc.setFontSize(8.8);
+    doc.setTextColor(81,96,90);
+    doc.text(linhasComentario, margin, yC);
+    paginaParetoIndicador(nome, stat, [58,120,102], fmtValor);
+  }
+  secaoTabela('M1', 'M1 = atendimentos por pessoa (numerador ÷ denominador).', linhasM1, statM1, mediaM1, '', function(v){ return fmtDec(v,2); });
+  secaoTabela('M2', 'M2 = % de ações compartilhadas (numerador ÷ denominador × 100).', linhasM2, statM2, mediaM2, '%', function(v){ return fmtDec(v,2)+'%'; });
 
   var arquivo = 'divergencia_oficial__'+slugifyFileName(equipeLabel)+'__'+slugifyFileName(new Date().toLocaleDateString('pt-BR'))+'.pdf';
   doc.save(arquivo);
