@@ -285,14 +285,14 @@ export function renderDashboard(record, serieTendencia, performanceProfissionais
       return {pts: grupos.map(function(g){
         var ult = g.meses[g.meses.length-1].mes;
         return {label: quadShortLabel(ult), m1: media(g, function(p){ return p.m1; }), m2: media(g, function(p){ return p.m2; }),
-                m1Alt: media(g, function(p){ return p.m1Calculado != null ? p.m1Calculado : p.m1; }),
+                m1Alt: media(g, function(p){ return p.m1Prelim != null ? p.m1Prelim : (p.m1Calculado != null ? p.m1Calculado : p.m1); }),
                 m2Alt: media(g, function(p){ return p.m2Calculado != null ? p.m2Calculado : p.m2; }),
                 ofi1: g.meses.some(function(p){ return p.m1Oficial; }), ofi2: g.meses.some(function(p){ return p.m2Oficial; }),
                 quadKey: g.key, quadLabel: quadCode(ult), futuro: g.meses.some(function(p){ return isMesFuturo(p.mes); }), parcial: false};
       })};
     }
     return {pts: serieTendencia.map(function(p){
-      return {label: monthShortLabel(p.mes), m1: p.m1, m2: p.m2, m1Alt: p.m1Calculado, m2Alt: p.m2Calculado,
+      return {label: monthShortLabel(p.mes), m1: p.m1, m2: p.m2, m1Alt: (p.m1Prelim != null ? p.m1Prelim : p.m1Calculado), m2Alt: p.m2Calculado,
               ofi1: !!p.m1Oficial, ofi2: !!p.m2Oficial, quadKey: quadKeyOfDate(p.mes), quadLabel: quadCode(p.mes),
               futuro: isMesFuturo(p.mes), parcial: false};
     })};

@@ -2819,6 +2819,9 @@ export function calcularSerieTendencia(wb, refMonth, n){
       // que o painel calcularia sem o override, e se este ponto teve
       // (ou não) override oficial aplicado — ver aplicarOverrideOficial.
       m1Oficial: !!res.data.m1Oficial, m2Oficial: !!res.data.m2Oficial,
+      // Linha cinza "Preliminar" do M1 = mesma conta do card da aba 1: numerador do card (oficial quando há)
+      // ÷ pessoas atendidas CALCULADAS da janela (ex.: dez/25 = 673 ÷ 186).
+      m1Prelim: (res.data.m1Oficial && res.data.denominadorM1Calculado) ? (res.data.numeradorM1 / res.data.denominadorM1Calculado) : res.data.m1Calculado,
       numeradorM1Calculado: res.data.numeradorM1Calculado, denominadorM1Calculado: res.data.denominadorM1Calculado, m1Calculado: res.data.m1Calculado,
       numeradorM2Calculado: res.data.numeradorM2Calculado, denominadorM2Calculado: res.data.denominadorM2Calculado, m2Calculado: res.data.m2Calculado,
       janela:janela
