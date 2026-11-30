@@ -2031,7 +2031,8 @@ export function gerarPdfDivergenciaOficial(serieTendencia){
     else { stat.paraMenos.n++; stat.paraMenos.soma += Math.abs(dif); }
   }
   // Mais recente primeiro, mesma ordem da tabela de Série histórica.
-  serieTendencia.slice().reverse().forEach(function(p){
+  // Relatório só a partir de jan/2026.
+  serieTendencia.slice().reverse().filter(function(p){ return p.mes.getFullYear() >= 2026; }).forEach(function(p){
     var mesLabel = monthShortLabel(p.mes);
     // Diferença de numerador/denominador (oficial - calculado): mostra
     // ONDE está a divergência de valor (M1/M2), não só o tamanho dela.
@@ -2064,7 +2065,7 @@ export function gerarPdfDivergenciaOficial(serieTendencia){
     }
   });
   if(!linhas.length){
-    alert('Não há meses com dado oficial (aba Q2-26) carregado pra esta equipe — nada pra comparar.');
+    alert('Não há meses de 2026 em diante com dado oficial (aba Q2-26) carregado pra esta equipe — nada pra comparar.');
     return;
   }
 
