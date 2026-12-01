@@ -1644,3 +1644,20 @@ h1,h2,h3,.serif{font-optical-sizing:auto;}
 .list-equipe-pill:focus-visible{outline:none;box-shadow:var(--ring)}
 .sync-btn.loading svg{animation:syncSpin .9s linear infinite}
 @keyframes syncSpin{to{transform:rotate(360deg)}}
+
+/* ---- Risco de queda de faixa (M1/M2) ---- */
+.risco-faixa{background:#FFF7E8;border-color:#F0D9A8;margin-bottom:24px;}
+.rf-head{display:flex;gap:12px;align-items:flex-start;}
+.rf-icon{flex:0 0 auto;font-size:18px;line-height:1.4;}
+.rf-head h4{margin:0 0 2px;font-size:14px;color:#8A5A12;}
+.rf-head p{margin:0;font-size:12.5px;line-height:1.6;color:var(--ink);}
+.rf-sub{margin:14px 0 6px;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#8A5A12;}
+.rf-rows{display:flex;flex-direction:column;gap:6px;}
+.rf-row{display:flex;justify-content:space-between;gap:12px;align-items:baseline;background:#fff;border:1px solid #F0D9A8;border-radius:10px;padding:8px 12px;font-size:12.5px;}
+.rf-row-r{text-align:right;white-space:nowrap;}
+.rf-pct{color:#7a7a72;font-size:11.5px;}
+.rf-safe{color:#2F6F5E;font-weight:600;}
+.rf-list{margin:0;padding-left:18px;font-size:12.5px;line-height:1.65;color:var(--ink);}
+.rf-list li{margin-bottom:4px;}
+.rf-foot{margin:10px 0 0;font-size:11px;color:#7a7a72;}
+@media (max-width:640px){.rf-row{flex-direction:column;align-items:flex-start}.rf-row-r{text-align:left;white-space:normal}}
