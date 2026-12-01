@@ -1071,12 +1071,13 @@ function mesesCitadosNoMesSiaps(txt){
 }
 // Na planilha, mês SEM ano é do ano corrente (ex.: "SET" = set/2026) e mês de anos anteriores vem com o ano
 // ("SET 25" = set/2025; "OUT 25/NOV 25/DEZ 25"). Por isso "SET" e "SET 25" são janelas diferentes.
-function siapsCelulaCitaMes(txt, ref){
+function siapsCelulaCitaJanela(txt, mes, ano){
   return mesesCitadosNoMesSiaps(txt).some(function(c){
     var anoCelula = c.ano === null ? new Date().getFullYear() : c.ano;
-    return c.mes === ref.getMonth() && anoCelula === ref.getFullYear();
+    return c.mes === mes && anoCelula === ano;
   });
 }
+function siapsCelulaCitaMes(txt, ref){ return siapsCelulaCitaJanela(txt, ref.getMonth(), ref.getFullYear()); }
 // Mês de referência do cartão "Em comum com o SIAPS" (mesma escolha de comumComSiaps).
 function refMesSiaps(){
   var meses = (estadoApp.refMonthDates && estadoApp.refMonthDates.length)
@@ -1088,7 +1089,15 @@ function refMesSiaps(){
 // Opção calculada do filtro de valores da coluna MÊS SIAPS (lista Pessoas atendidas): marca quem tem o mês de
 // referência citado na célula — exatamente a regra do cartão "Em comum com o SIAPS" —, pra lista e cartão
 // poderem ser comparados sem depender de marcar valor por valor.
-var SIAPS_JANELA_VALUE = 'Janela SIAPS do mês de referência (mesma regra do cartão)';
+var SIAPS_JANELA_PREFIX = 'Janela SIAPS ';
+// "Janela SIAPS AGO/2026" -> {mes:7, ano:2026}; qualquer outro valor -> null.
+function siapsJanelaDeValor(v){
+  var m = /^Janela SIAPS ([A-Z]{3})\/(\d{4})$/.exec(String(v));
+  if(!m) return null;
+  var mes = ABREV_MES_SIAPS.indexOf(m[1]);
+  return mes < 0 ? null : {mes:mes, ano:+m[2]};
+}
+function siapsJanelaValor(mes, ano){ return SIAPS_JANELA_PREFIX + ABREV_MES_SIAPS[mes] + '/' + ano; }
 export function comumComSiaps(){
   var meses = (estadoApp.refMonthDates && estadoApp.refMonthDates.length)
     ? estadoApp.refMonthDates.slice() : mesesElapsedDosQuadsSelecionadosUniao();
@@ -1663,8 +1672,8 @@ export function renderListsSection(containerId, names){
         // exigências ADICIONAIS (E) sobre os valores reais marcados (OU entre eles).
         activeFilters.push({
           colIdx:colIdx,
-          vals: vals.filter(function(v){ return v !== UA_APOS_VALUE && v !== UA_ANTES_VALUE && v !== SIAPS_JANELA_VALUE; }),
-          siapsJanela: vals.indexOf(SIAPS_JANELA_VALUE) >= 0,
+          vals: vals.filter(function(v){ return v !== UA_APOS_VALUE && v !== UA_ANTES_VALUE && !siapsJanelaDeValor(v); }),
+          siapsJanelas: vals.map(siapsJanelaDeValor).filter(Boolean),
           exigeApos: vals.indexOf(UA_APOS_VALUE) >= 0,
           exigeAntes: vals.indexOf(UA_ANTES_VALUE) >= 0
         });
@@ -1694,12 +1703,12 @@ export function renderListsSection(containerId, names){
             return row.t[ci] !== undefined && f.vals.indexOf(row.t[ci]) >= 0;
           });
         }
-        if(f.siapsJanela){
-          // OU entre a opção calculada e os valores marcados à mão.
+        if(f.siapsJanelas && f.siapsJanelas.length){
+          // OU entre as janelas marcadas e os valores marcados à mão.
           var txSiaps = row.t[f.colIdx];
-          var refSiaps = refMesSiaps();
-          if(refSiaps && txSiaps !== undefined && siapsCelulaCitaMes(txSiaps, refSiaps)) return true;
-          return txSiaps !== undefined && f.vals.indexOf(txSiaps) >= 0;
+          if(txSiaps === undefined) return false;
+          if(f.siapsJanelas.some(function(j){ return siapsCelulaCitaJanela(txSiaps, j.mes, j.ano); })) return true;
+          return f.vals.indexOf(txSiaps) >= 0;
         }
         if(f.exigeApos || f.exigeAntes){
           // Só vale pra quem TEM texto em Pendências: vazio, "-" ou "—" (sem pendência) ficam de fora.
@@ -1947,10 +1956,27 @@ export function renderListsSection(containerId, names){
           optsVals = [{value:UA_APOS_VALUE, label:UA_APOS_VALUE}, {value:UA_ANTES_VALUE, label:UA_ANTES_VALUE}].concat(optsVals);
         }
         if(listName === suffixedName("Pessoas atendidas") && cached && cached.headers[colIdx] === 'MÊS SIAPS'){
+          // Uma opção por janela (mês/ano) citada em alguma célula desta coluna, da mais recente pra mais antiga.
+          // A do mês de referência do cartão "Em comum com o SIAPS" vem marcada como "igual ao cartão".
           var refOpt = refMesSiaps();
-          if(refOpt){
-            optsVals = [{value:SIAPS_JANELA_VALUE, label:'Janela SIAPS '+ABREV_MES_SIAPS[refOpt.getMonth()]+'/'+refOpt.getFullYear()+' (igual ao cartão)'}].concat(optsVals);
+          var janelasVistas = {}, janelas = [];
+          function addJanela(mes, ano){
+            var k = ano*12 + mes;
+            if(janelasVistas[k]) return;
+            janelasVistas[k] = true; janelas.push({mes:mes, ano:ano, k:k});
           }
+          values.forEach(function(v){
+            mesesCitadosNoMesSiaps(v).forEach(function(c){
+              addJanela(c.mes, c.ano === null ? new Date().getFullYear() : c.ano);
+            });
+          });
+          if(refOpt) addJanela(refOpt.getMonth(), refOpt.getFullYear());
+          janelas.sort(function(a,b){ return b.k - a.k; });
+          optsVals = janelas.map(function(j){
+            var igual = refOpt && j.mes === refOpt.getMonth() && j.ano === refOpt.getFullYear();
+            return {value: siapsJanelaValor(j.mes, j.ano),
+                    label: 'Janela SIAPS ' + ABREV_MES_SIAPS[j.mes] + '/' + j.ano + (igual ? ' (igual ao cartão)' : '')};
+          }).concat(optsVals);
         }
         msInst.setOptions(optsVals);
         msInst.setSelected([]);
