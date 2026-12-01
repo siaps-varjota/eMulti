@@ -1015,6 +1015,18 @@ export function pessoasAtendidasParaMeses(monthValues){
           var ta = a.data ? a.data.getTime() : 0, tb = b.data ? b.data.getTime() : 0;
           return tb - ta;
         });
+      // Marcas pro filtro de Pendências (UA_APOS_VALUE / UA_ANTES_VALUE): a pessoa tem algum evento depois /
+      // antes do DIA da Última atualização. Usa p.datas inteiro (sem o corte de 10 colunas "Data N").
+      var uaDia = p.ultAtualiz ? parseBRDate(p.ultAtualiz) : null;
+      row.atendAntesUA = false; row.atendDepoisUA = false;
+      if(uaDia){
+        var uaT = new Date(uaDia.getFullYear(), uaDia.getMonth(), uaDia.getDate()).getTime();
+        p.datas.forEach(function(dd){
+          var dT = new Date(dd.getFullYear(), dd.getMonth(), dd.getDate()).getTime();
+          if(dT < uaT) row.atendAntesUA = true;
+          else if(dT > uaT) row.atendDepoisUA = true;
+        });
+      }
       row.profissionalHtml = profissionalBadgeHtml(nomePrincipal, extras);
       // Nome (texto puro) do profissional do evento mais recente — usado pela
       // aba Agendamentos pra distribuir as datas por profissional da última consulta.
@@ -1057,6 +1069,26 @@ function mesesCitadosNoMesSiaps(txt){
   }
   return out;
 }
+// Na planilha, mês SEM ano é do ano corrente (ex.: "SET" = set/2026) e mês de anos anteriores vem com o ano
+// ("SET 25" = set/2025; "OUT 25/NOV 25/DEZ 25"). Por isso "SET" e "SET 25" são janelas diferentes.
+function siapsCelulaCitaMes(txt, ref){
+  return mesesCitadosNoMesSiaps(txt).some(function(c){
+    var anoCelula = c.ano === null ? new Date().getFullYear() : c.ano;
+    return c.mes === ref.getMonth() && anoCelula === ref.getFullYear();
+  });
+}
+// Mês de referência do cartão "Em comum com o SIAPS" (mesma escolha de comumComSiaps).
+function refMesSiaps(){
+  var meses = (estadoApp.refMonthDates && estadoApp.refMonthDates.length)
+    ? estadoApp.refMonthDates.slice() : mesesElapsedDosQuadsSelecionadosUniao();
+  if(!meses.length) return null;
+  meses.sort(function(a,b){ return a-b; });
+  return meses[meses.length-1];
+}
+// Opção calculada do filtro de valores da coluna MÊS SIAPS (lista Pessoas atendidas): marca quem tem o mês de
+// referência citado na célula — exatamente a regra do cartão "Em comum com o SIAPS" —, pra lista e cartão
+// poderem ser comparados sem depender de marcar valor por valor.
+var SIAPS_JANELA_VALUE = 'Janela SIAPS do mês de referência (mesma regra do cartão)';
 export function comumComSiaps(){
   var meses = (estadoApp.refMonthDates && estadoApp.refMonthDates.length)
     ? estadoApp.refMonthDates.slice() : mesesElapsedDosQuadsSelecionadosUniao();
@@ -1079,12 +1111,7 @@ export function comumComSiaps(){
     var txt = row[iSiaps];
     if(!txt || txt === '—') return;
     r.temColuna = true;
-    var achou = mesesCitadosNoMesSiaps(txt).some(function(c){
-      // Na planilha, mês SEM ano é do ano corrente (ex.: "SET" = set/2026) e mês de anos anteriores vem com o ano
-      // ("SET 25" = set/2025; "OUT 25/NOV 25/DEZ 25"). Por isso "SET" e "SET 25" são janelas diferentes.
-      var anoCelula = c.ano === null ? new Date().getFullYear() : c.ano;
-      return c.mes === ref.getMonth() && anoCelula === ref.getFullYear();
-    });
+    var achou = siapsCelulaCitaMes(txt, ref);
     if(achou){ r.pessoas++; r.atendimentos += total; }
   });
   return r;
@@ -1176,6 +1203,14 @@ function idxsDatasExtraPessoasAtendidas(headers){
   return idxs;
 }
 
+// Valores "virtuais" do filtro de valores da coluna Pendências (lista Pessoas atendidas). Não existem na
+// coluna: são calculados por pessoa comparando as datas dos atendimentos/participações dela com a
+// "Última atualização" (data do óbito, da mudança de território, etc.) e só consideram quem tem TEXTO em
+// Pendências (vazio / "-" ficam de fora). Valem pelo DIA: "após" = data
+// posterior à Última atualização; "antes" = data anterior. Só entram eventos do período da lista.
+var UA_APOS_VALUE = 'Com atendimento após a última atualização';
+var UA_ANTES_VALUE = 'Com atendimento antes da última atualização';
+
 function construirModeloLista(name, cached, anterior, stateKey){
   var idxsDataExtra = (name === suffixedName("Pessoas atendidas")) ? idxsDatasExtraPessoasAtendidas(cached.headers) : [];
   var idxsProfNumerados = colsProfissionaisNumerados(cached.headers);
@@ -1211,7 +1246,7 @@ function construirModeloLista(name, cached, anterior, stateKey){
       // Participantes Ativ. Coletiva e Resumo Atividade Coletiva: o olho de Detalhes fica dentro do selo (sem coluna "Ações").
       c.push('<td>'+acaoM2BadgeHTML(classificacao, detalhesIconeBtnHTML(name, rowIdx))+'</td>'); t.push(classificacao.label);
     }
-    return {c:c, t:t, s:undefined};
+    return {c:c, t:t, s:undefined, ua:{antes:!!r.atendAntesUA, depois:!!r.atendDepoisUA}};
   });
   var m = {rows:rows, view:rows.slice(), sortCol:-1, sortDir:''};
   if(anterior && anterior.sortCol >= 0){ m.sortCol = anterior.sortCol; m.sortDir = anterior.sortDir; ordenarModeloLista(stateKey || name, m); }
@@ -1623,7 +1658,17 @@ export function renderListsSection(containerId, names){
       // por isso a posição é sempre cached.headers.length, sem precisar
       // de um índice fixo guardado em outro lugar.
       else if(isAcaoM2){ activeFilters.push({colIdx: cached ? cached.headers.length : -1, vals:vals}); }
-      else if(colIdx !== null){ activeFilters.push({colIdx:colIdx, vals:vals}); }
+      else if(colIdx !== null){
+        // Pendências (Pessoas atendidas): os 2 critérios de atendimento vs. Última atualização são
+        // exigências ADICIONAIS (E) sobre os valores reais marcados (OU entre eles).
+        activeFilters.push({
+          colIdx:colIdx,
+          vals: vals.filter(function(v){ return v !== UA_APOS_VALUE && v !== UA_ANTES_VALUE && v !== SIAPS_JANELA_VALUE; }),
+          siapsJanela: vals.indexOf(SIAPS_JANELA_VALUE) >= 0,
+          exigeApos: vals.indexOf(UA_APOS_VALUE) >= 0,
+          exigeAntes: vals.indexOf(UA_ANTES_VALUE) >= 0
+        });
+      }
     });
     var m = listModel[listKey];
     if(!m) return;
@@ -1649,6 +1694,21 @@ export function renderListsSection(containerId, names){
             return row.t[ci] !== undefined && f.vals.indexOf(row.t[ci]) >= 0;
           });
         }
+        if(f.siapsJanela){
+          // OU entre a opção calculada e os valores marcados à mão.
+          var txSiaps = row.t[f.colIdx];
+          var refSiaps = refMesSiaps();
+          if(refSiaps && txSiaps !== undefined && siapsCelulaCitaMes(txSiaps, refSiaps)) return true;
+          return txSiaps !== undefined && f.vals.indexOf(txSiaps) >= 0;
+        }
+        if(f.exigeApos || f.exigeAntes){
+          // Só vale pra quem TEM texto em Pendências: vazio, "-" ou "—" (sem pendência) ficam de fora.
+          var pendTxt = String(row.t[f.colIdx] === undefined ? '' : row.t[f.colIdx]).trim();
+          if(!pendTxt || /^[-\u2013\u2014]+$/.test(pendTxt)) return false;
+        }
+        if(f.exigeApos && !(row.ua && row.ua.depois)) return false;
+        if(f.exigeAntes && !(row.ua && row.ua.antes)) return false;
+        if(!f.vals.length) return true; // só critérios de atendimento marcados
         var texto = row.t[f.colIdx];
         if(texto === undefined) return false;
         var headerName = (cached && cached.headers) ? cached.headers[f.colIdx] : '';
@@ -1854,12 +1914,15 @@ export function renderListsSection(containerId, names){
       } else {
         var headerName = (cached && cached.headers) ? cached.headers[colIdx] : '';
         var isDiasCol = (headerName === DIAS_SEM_ATENDIMENTO_HEADER);
+        // Pendências: "-" / "—" significa "sem pendência" — não é um valor útil de filtro, então não é oferecido.
+        var isPendCol = !!cached && colIdx === colPendencias(cached.headers);
         var seen = {};
         var values = [];
         (cached ? cached.rows : []).forEach(function(r){
           var v = r[colIdx];
           v = (v===undefined||v===null) ? '' : String(v).trim();
           if(!v) return;
+          if(isPendCol && /^[-\u2013\u2014]+$/.test(v)) return;
           if(isDiasCol){
             // Filtro por FAIXA de dias, não valor a valor (31, 32, 33…):
             // agrupa em "31–60", "61–90" e "> 90".
@@ -1878,7 +1941,18 @@ export function renderListsSection(containerId, names){
         } else {
           values.sort(function(a,b){ return a.localeCompare(b, 'pt-BR'); });
         }
-        msInst.setOptions(values.map(function(v){ return {value:v, label:v}; }));
+        var optsVals = values.map(function(v){ return {value:v, label:v}; });
+        if(listName === suffixedName("Pessoas atendidas") && cached && colIdx === colPendencias(cached.headers)){
+          // Critérios calculados (não são valores da coluna): entram no topo da lista.
+          optsVals = [{value:UA_APOS_VALUE, label:UA_APOS_VALUE}, {value:UA_ANTES_VALUE, label:UA_ANTES_VALUE}].concat(optsVals);
+        }
+        if(listName === suffixedName("Pessoas atendidas") && cached && cached.headers[colIdx] === 'MÊS SIAPS'){
+          var refOpt = refMesSiaps();
+          if(refOpt){
+            optsVals = [{value:SIAPS_JANELA_VALUE, label:'Janela SIAPS '+ABREV_MES_SIAPS[refOpt.getMonth()]+'/'+refOpt.getFullYear()+' (igual ao cartão)'}].concat(optsVals);
+          }
+        }
+        msInst.setOptions(optsVals);
         msInst.setSelected([]);
         valWrap.classList.remove('ms-disabled');
       }
