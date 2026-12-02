@@ -7,6 +7,9 @@
 // simularRiscoFaixa é pura (não depende do DOM). O botão "Gerar sugestões
 // por IA" (ao lado de "Como evitar") envia os números da simulação à mesma
 // função de IA da aba Análises e mostra as sugestões extras abaixo das fixas.
+// O botão "Gerar PDF" (ao lado do da IA) gera o relatório do card em PDF
+// (risco-faixa-pdf.js, carregado sob demanda), incluindo as sugestões da IA
+// quando já tiverem sido geradas.
 // ======================================================================
 
 // Margem (em unidades do indicador) abaixo da qual o alerta aparece.
@@ -238,9 +241,34 @@ function aoClicarIA(ev){
   });
 }
 
+// ---------------------------------------------------------------------
+// PDF do card
+// ---------------------------------------------------------------------
+function aoClicarPDF(ev){
+  var btn = ev.target && ev.target.closest ? ev.target.closest('[data-rf-pdf-btn]') : null;
+  if(!btn || btn.disabled) return;
+  var tipo = btn.getAttribute('data-rf-pdf-btn');
+  var r = ctxPorTipo[tipo];
+  if(!r) return;
+  var rotulo = btn.querySelector('.rf-pdf-btn-t');
+  btn.disabled = true;
+  if(rotulo) rotulo.textContent = 'Gerando…';
+  var cache = iaCache[tipo] && iaCache[tipo].sig === assinatura(r) ? iaCache[tipo].lista : null;
+  import('./risco-faixa-pdf.js').then(function(m){
+    m.gerarPdfRiscoFaixa(r, {iaLista: cache});
+  }).catch(function(e){
+    console.error('[PDF risco de faixa]', e);
+    alert('Não foi possível gerar o PDF agora. Tente novamente.');
+  }).then(function(){
+    btn.disabled = false;
+    if(rotulo) rotulo.textContent = 'Gerar PDF';
+  });
+}
+
 if(typeof document !== 'undefined' && !window.__rfIaBound){
   window.__rfIaBound = true;
   document.addEventListener('click', aoClicarIA);
+  document.addEventListener('click', aoClicarPDF);
 }
 
 // HTML do bloco. Devolve '' quando não há risco.
@@ -265,10 +293,15 @@ export function riscoFaixaHTML(tipo, num, den, bands, unidadeValor, detalhe){
         }).join('') + '</div>';
   }
   var sug = r.sugestoes.map(function(s){ return '<li>' + s + '</li>'; }).join('');
+  r.bands = bands;
+  r.unidadeValor = suf;
   ctxPorTipo[tipo] = r;
   var cache = iaCache[tipo] && iaCache[tipo].sig === assinatura(r) ? iaCache[tipo].lista : null;
   var btnIA = '<button type="button" class="rf-ia-btn" data-rf-ia-btn="' + tipo + '" title="Gera sugestões adicionais com IA, a partir dos números atuais deste indicador">'
     + '<span aria-hidden="true">✨</span> <span class="rf-ia-btn-t">' + (cache ? 'Gerar novamente' : 'Gerar sugestões por IA') + '</span></button>';
+  var btnPDF = '<button type="button" class="rf-ia-btn rf-pdf-btn" data-rf-pdf-btn="' + tipo + '" title="Baixa este card em PDF (cenários, como evitar e, se já geradas, as sugestões da IA)">'
+    + '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/></svg>'
+    + ' <span class="rf-pdf-btn-t">Gerar PDF</span></button>';
   return '<div class="card risco-faixa">'
     + '<div class="rf-head"><span class="rf-icon">⚠️</span><div>'
     +   '<h4>Risco de queda de faixa — ' + (tipo === 'm1' ? 'M1' : 'M2') + '</h4>'
@@ -278,7 +311,7 @@ export function riscoFaixaHTML(tipo, num, den, bands, unidadeValor, detalhe){
     + '<p class="rf-sub">O que derrubaria a faixa (mantido o resto constante)</p>'
     + '<div class="rf-rows">' + rows + '</div>'
     + compHtml
-    + '<div class="rf-sub-row"><p class="rf-sub">Como evitar</p>' + btnIA + '</div>'
+    + '<div class="rf-sub-row"><p class="rf-sub">Como evitar</p><div class="rf-acoes">' + btnIA + btnPDF + '</div></div>'
     + '<ul class="rf-list">' + sug + '</ul>'
     + '<div class="rf-ia" data-rf-ia-box aria-live="polite">' + (cache ? iaListaHTML(cache) : '') + '</div>'
     + '<p class="rf-foot">Simulação aproximada sobre a janela atual de 4 meses; o painel não mede tudo que o cálculo oficial considera (ver Notas metodológicas).</p>'

@@ -1685,6 +1685,8 @@ h1,h2,h3,.serif{font-optical-sizing:auto;}
 .rf-ia-btn:hover:not(:disabled){background:#FFEFC9;border-color:#D4A94F;}
 .rf-ia-btn:focus-visible{outline:2px solid #8A5A12;outline-offset:2px;}
 .rf-ia-btn:disabled{opacity:.7;cursor:progress;}
+.rf-acoes{display:flex;gap:8px;flex-wrap:wrap;}
+.rf-pdf-btn svg{flex:0 0 auto;}
 .rf-ia{margin-top:6px;}
 .rf-ia:empty{display:none;}
 .rf-sub-ia{margin-top:12px;}
