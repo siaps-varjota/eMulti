@@ -40,7 +40,7 @@ export function menorNQueAtinge(valorDe, alvo){
 
 // Retorna null quando não há risco (sem faixa inferior, ou margem maior que a configurada).
 // tipo: 'm1' | 'm2'; num/den: numerador/denominador da janela; bands: CLASS_BANDS_M1/M2.
-export function simularRiscoFaixa(tipo, num, den, bands){
+export function simularRiscoFaixa(tipo, num, den, bands, detalhe){
   if(!(den > 0) || num == null || !bands) return null;
   var escala = tipo === 'm2' ? 100 : 1;
   var valor = (num / den) * escala;
@@ -73,31 +73,43 @@ export function simularRiscoFaixa(tipo, num, den, bands){
     res.sugestoes.push('Garanta que cada pessoa nova receba <b>pelo menos ' + piso + ' atendimento' + (piso > 1 ? 's' : '') + '</b> no período (retorno agendado já na 1ª consulta): com essa média, entrar gente nova não derruba a faixa.');
     if(k != null && k > 0) res.sugestoes.push('Para ganhar um colchão de ' + fmtDec(COLCHAO.m1, 2) + ' (chegar a ' + fmtDec(alvo, 2) + '), registre <b>' + fmtInt(k) + ' retornos</b> de pessoas que já estão na base — isso aumenta o numerador sem aumentar o denominador.');
     res.sugestoes.push('Priorize a <b>busca ativa</b> de quem está perto de sair da janela de 4 meses (aba M1 · Busca-Ativa): um retorno mantém o atendimento contado e a pessoa na base.');
+    res.sugestoes.push('Cuidado com o <b>M2</b>: todo atendimento individual novo entra no denominador do M2 como específico. Sempre que possível, faça o retorno em conjunto com outro profissional (CNS diferente) para ajudar os dois indicadores.');
     res.sugestoes.push('Confira se todos os atendimentos estão <b>finalizados e com CPF/CNS válido</b> — registro incompleto não entra no numerador.');
   } else {
-    // Cenário 1: ações novas todas específicas (não compartilhadas).
+    detalhe = detalhe || {};
+    // Cenário 1: qualquer ação NOVA que conte só no denominador (específica).
     var m1n = menorNQueDerruba(function(n){ return (num / (den + n)) * 100; }, limite);
-    res.cenarios.push({rotulo: 'Novas ações específicas (nenhuma compartilhada)', n: m1n, unidade: 'novas ações', pctBase: m1n != null ? m1n / den : null});
+    res.cenarios.push({rotulo: 'Novas ações específicas (atividade coletiva, atendimento individual ou reunião sem tema PTS)', n: m1n, unidade: 'novas ações', pctBase: m1n != null ? m1n / den : null});
     // Cenário 2: ações compartilhadas que deixam de contar (ex.: 2º profissional não registrado).
     var m2n = menorNQueDerruba(function(n){ return ((num - n) / den) * 100; }, limite);
-    res.cenarios.push({rotulo: 'Compartilhadas que deixam de contar (ex.: 2º profissional não registrado)', n: m2n, unidade: 'compartilhadas', pctBase: m2n != null ? m2n / num : null});
+    res.cenarios.push({rotulo: 'Compartilhadas que deixam de contar (2º profissional não registrado, CNS igual, rascunho)', n: m2n, unidade: 'compartilhadas', pctBase: m2n != null ? m2n / num : null});
+    // O que já pesa hoje no denominador sem entrar no numerador.
+    var comp = [
+      {rotulo: 'Atividades coletivas específicas', v: detalhe.acEsp},
+      {rotulo: 'Atendimentos individuais específicos', v: detalhe.atendEsp},
+      {rotulo: 'Reuniões específicas (sem tema Discussão de caso/PTS)', v: detalhe.reunEsp}
+    ].filter(function(c){ return c.v != null && c.v > 0; });
+    res.composicao = comp.map(function(c){ return {rotulo: c.rotulo, n: c.v, pctBase: c.v / den}; });
+
     var alvo2 = limite + COLCHAO.m2;
-    // Converter específicas já feitas em compartilhadas (soma só no numerador).
     var conv = menorNQueAtinge(function(n){ return ((num + n) / den) * 100; }, alvo2);
-    // Ou criar novas ações compartilhadas (soma no numerador e no denominador).
     var novas = menorNQueAtinge(function(n){ return ((num + n) / (den + n)) * 100; }, alvo2);
     var proporcao = Math.ceil(100 / limite);
-    res.sugestoes.push('Mantenha a proporção: <b>pelo menos 1 em cada ' + fmtInt(proporcao) + ' ações novas</b> deve ser compartilhada — abaixo disso, cada ação específica puxa o M2 para baixo.');
-    if(conv != null && conv > 0) res.sugestoes.push('Para um colchão de ' + fmtDec(COLCHAO.m2, 2) + ' p.p. (chegar a ' + fmtDec(alvo2, 2) + '%): <b>' + fmtInt(conv) + ' ações já realizadas</b> que foram compartilhadas mas registradas como específicas (2º profissional com CNS diferente) — corrigir o registro soma no numerador sem criar ação nova.' + (novas != null ? ' Alternativa: ' + fmtInt(novas) + ' novas ações compartilhadas.' : ''));
-    res.sugestoes.push('Registre o <b>2º profissional (CNS diferente)</b> no momento do atendimento e <b>finalize</b> o registro: sem isso a ação conta como específica.');
-    res.sugestoes.push('Reuniões de equipe só contam com o tema <b>Discussão de Caso / PTS</b>; use também o <b>Compartilhamento do Cuidado</b> no PEC.');
+    res.sugestoes.push('Mantenha a proporção: <b>pelo menos 1 em cada ' + fmtInt(proporcao) + ' ações novas</b> deve ser compartilhada — cada atividade coletiva, atendimento ou reunião específica entra no denominador e não no numerador.');
+    if(detalhe.acEsp > 0) res.sugestoes.push('<b>Atividades coletivas específicas</b> (' + fmtInt(detalhe.acEsp) + ' hoje): sempre que houver outro profissional (CNS diferente, ao menos 1 da eMulti), registre-o como secundário — a atividade passa a compartilhada e soma no numerador sem aumentar o denominador. Atividades 04–07 podem ser planejadas já com 2 profissionais.');
+    if(detalhe.reunEsp > 0) res.sugestoes.push('<b>Reuniões</b> (cód. 01, 02 e 03) só contam como compartilhadas com o tema <b>Discussão de Caso / PTS</b> (' + fmtInt(detalhe.reunEsp) + ' ainda sem esse tema). Se houve discussão de caso, marque o tema.');
+    if(conv != null && conv > 0) res.sugestoes.push('Para um colchão de ' + fmtDec(COLCHAO.m2, 2) + ' p.p. (chegar a ' + fmtDec(alvo2, 2) + '%): corrigir o registro de <b>' + fmtInt(conv) + ' ações</b> que foram compartilhadas mas lançadas como específicas' + (detalhe.acEsp != null && detalhe.reunEsp != null && conv <= (detalhe.acEsp + detalhe.reunEsp) ? ' (cabe só nas atividades coletivas e reuniões específicas listadas acima)' : '') + '.' + (novas != null ? ' Alternativa: ' + fmtInt(novas) + ' novas ações compartilhadas.' : ''));
+    res.sugestoes.push('Cada <b>atendimento individual</b> novo da eMulti entra como específico, a menos que 2 profissionais (CNS diferentes) o registrem juntos. Se o objetivo é subir o M1, prefira retornos em conjunto: ajudam os dois indicadores.');
+    res.sugestoes.push('Se o mesmo profissional registrar a ação como específica e como compartilhada no mesmo dia, prevalece a compartilhada. Registre o 2º profissional no momento da ação e <b>finalize</b> o registro: rascunho e CNS repetido não contam.');
+    res.sugestoes.push('Use o <b>Compartilhamento do Cuidado</b> no PEC: soma no numerador e no denominador e hoje não é medido pelo painel.');
+    res.sugestoes.push('Atenção à janela: meses antigos com muitas ações compartilhadas saem da janela de 4 meses e puxam o M2 para baixo se não houver reposição.');
   }
   return res;
 }
 
 // HTML do bloco. Devolve '' quando não há risco.
-export function riscoFaixaHTML(tipo, num, den, bands, unidadeValor){
-  var r = simularRiscoFaixa(tipo, num, den, bands);
+export function riscoFaixaHTML(tipo, num, den, bands, unidadeValor, detalhe){
+  var r = simularRiscoFaixa(tipo, num, den, bands, detalhe);
   if(!r) return '';
   var suf = unidadeValor || '';
   var rows = r.cenarios.map(function(c){
@@ -109,6 +121,13 @@ export function riscoFaixaHTML(tipo, num, den, bands, unidadeValor){
     }
     return '<div class="rf-row"><span class="rf-row-l">' + esc(c.rotulo) + '</span><span class="rf-row-r">' + txt + '</span></div>';
   }).join('');
+  var compHtml = '';
+  if(r.composicao && r.composicao.length){
+    compHtml = '<p class="rf-sub">Já pesam no denominador sem entrar no numerador</p><div class="rf-rows">'
+      + r.composicao.map(function(c){
+          return '<div class="rf-row"><span class="rf-row-l">' + esc(c.rotulo) + '</span><span class="rf-row-r"><b>' + fmtInt(c.n) + '</b> <span class="rf-pct">(' + fmtDec(c.pctBase * 100, 1) + '% do denominador)</span></span></div>';
+        }).join('') + '</div>';
+  }
   var sug = r.sugestoes.map(function(s){ return '<li>' + s + '</li>'; }).join('');
   return '<div class="card risco-faixa">'
     + '<div class="rf-head"><span class="rf-icon">⚠️</span><div>'
@@ -118,6 +137,7 @@ export function riscoFaixaHTML(tipo, num, den, bands, unidadeValor){
     + '</div></div>'
     + '<p class="rf-sub">O que derrubaria a faixa (mantido o resto constante)</p>'
     + '<div class="rf-rows">' + rows + '</div>'
+    + compHtml
     + '<p class="rf-sub">Como evitar</p>'
     + '<ul class="rf-list">' + sug + '</ul>'
     + '<p class="rf-foot">Simulação aproximada sobre a janela atual de 4 meses; o painel não mede tudo que o cálculo oficial considera (ver Notas metodológicas).</p>'

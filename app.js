@@ -240,7 +240,7 @@ export function renderDashboard(record, serieTendencia, performanceProfissionais
     metaQuadrimestreMiniHTML(denM2Gauge, 'ações realizadas', metaM2.cards, metaM2.preliminar, d.mesesProjecaoLabel);
   document.getElementById('readingM2').innerHTML =
     ipReadingHTML('Leitura do M2', d.m2, d.classificacaoM2, quadAnterior.m2, 2, '%', CLASS_BANDS_M2, 'de ações compartilhadas', metaM2.cards.somaDen)
-    + riscoFaixaHTML('m2', numM2Gauge, denM2Gauge, CLASS_BANDS_M2, '%');
+    + riscoFaixaHTML('m2', numM2Gauge, denM2Gauge, CLASS_BANDS_M2, '%', {atendEsp: denM2Parts[0].value, acEsp: denM2Parts[2].value, reunEsp: denM2Parts[4].value});
   renderListsSection('listsM2', m2ListNames());
   // Cabeçalho "M1 Atendimentos por pessoa" / "M2 Ações compartilhadas" vai pra DENTRO do 1º card
   // (acima de "Resultado do indicador"), em vez de ocupar uma faixa própria acima dele.
