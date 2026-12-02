@@ -98,7 +98,15 @@ export function simularRiscoFaixa(tipo, num, den, bands, detalhe){
     res.sugestoes.push('Mantenha a proporção: <b>pelo menos 1 em cada ' + fmtInt(proporcao) + ' ações novas</b> deve ser compartilhada — cada atividade coletiva, atendimento ou reunião específica entra no denominador e não no numerador.');
     if(detalhe.acEsp > 0) res.sugestoes.push('<b>Atividades coletivas específicas</b> (' + fmtInt(detalhe.acEsp) + ' hoje): sempre que houver outro profissional (CNS diferente, ao menos 1 da eMulti), registre-o como secundário — a atividade passa a compartilhada e soma no numerador sem aumentar o denominador. Atividades 04–07 podem ser planejadas já com 2 profissionais.');
     if(detalhe.reunEsp > 0) res.sugestoes.push('<b>Reuniões</b> (cód. 01, 02 e 03) só contam como compartilhadas com o tema <b>Discussão de Caso / PTS</b> (' + fmtInt(detalhe.reunEsp) + ' ainda sem esse tema). Se houve discussão de caso, marque o tema.');
-    if(conv != null && conv > 0) res.sugestoes.push('Para um colchão de ' + fmtDec(COLCHAO.m2, 2) + ' p.p. (chegar a ' + fmtDec(alvo2, 2) + '%): corrigir o registro de <b>' + fmtInt(conv) + ' ações</b> que foram compartilhadas mas lançadas como específicas' + (detalhe.acEsp != null && detalhe.reunEsp != null && conv <= (detalhe.acEsp + detalhe.reunEsp) ? ' (cabe só nas atividades coletivas e reuniões específicas listadas acima)' : '') + '.' + (novas != null ? ' Alternativa: ' + fmtInt(novas) + ' novas ações compartilhadas.' : ''));
+    if(conv != null && conv > 0){
+      var cand = (detalhe.acEsp || 0) + (detalhe.reunEsp || 0);
+      var t = 'Para ganhar um colchão de ' + fmtDec(COLCHAO.m2, 2) + ' p.p. (chegar a ' + fmtDec(alvo2, 2) + '%), é preciso <b>' + fmtInt(conv) + ' ações a mais contadas como compartilhadas</b>. ';
+      t += 'Comece pelas atividades e reuniões marcadas como <b>Específica</b>: na aba M2, na lista <i>Resumo Atividade Coletiva</i>, filtre a coluna <b>AÇÃO M2</b> por Específica e abra <b>Detalhes</b> para ver o motivo; na lista <i>Resumo Reuniões</i>, confira a coluna de temas. ';
+      if(cand > 0) t += 'Hoje há ' + fmtInt(cand) + ' (' + fmtInt(detalhe.acEsp || 0) + ' atividades coletivas e ' + fmtInt(detalhe.reunEsp || 0) + ' reuniões) para revisar. ';
+      t += 'Em cada uma, confirme se havia outro profissional: se sim, registre-o como secundário (CNS diferente) ou, nas reuniões, marque o tema Discussão de Caso/PTS, e finalize o registro no PEC.';
+      if(novas != null) t += ' Outra forma de chegar lá: ' + fmtInt(novas) + ' novas ações compartilhadas.';
+      res.sugestoes.push(t);
+    }
     res.sugestoes.push('Cada <b>atendimento individual</b> novo da eMulti entra como específico, a menos que 2 profissionais (CNS diferentes) o registrem juntos. Se o objetivo é subir o M1, prefira retornos em conjunto: ajudam os dois indicadores.');
     res.sugestoes.push('Se o mesmo profissional registrar a ação como específica e como compartilhada no mesmo dia, prevalece a compartilhada. Registre o 2º profissional no momento da ação e <b>finalize</b> o registro: rascunho e CNS repetido não contam.');
     res.sugestoes.push('Use o <b>Compartilhamento do Cuidado</b> no PEC: soma no numerador e no denominador e hoje não é medido pelo painel.');
