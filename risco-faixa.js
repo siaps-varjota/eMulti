@@ -4,7 +4,9 @@
 // Quando o indicador está até MARGEM_RISCO acima do limite inferior da
 // sua faixa (ex.: M1 = 2,15 na faixa Bom, que exige > 2,00), simula
 // quantas pessoas/ações novas derrubariam a faixa e sugere como evitar.
-// Funções puras: não dependem do DOM nem de outros módulos.
+// simularRiscoFaixa é pura (não depende do DOM). O botão "Gerar sugestões
+// por IA" (ao lado de "Como evitar") envia os números da simulação à mesma
+// função de IA da aba Análises e mostra as sugestões extras abaixo das fixas.
 // ======================================================================
 
 // Margem (em unidades do indicador) abaixo da qual o alerta aparece.
@@ -115,6 +117,132 @@ export function simularRiscoFaixa(tipo, num, den, bands, detalhe){
   return res;
 }
 
+// ---------------------------------------------------------------------
+// Sugestões por IA
+// ---------------------------------------------------------------------
+var ctxPorTipo = {};   // último cenário renderizado de cada indicador
+var iaCache = {};      // resultado da IA por indicador (reaparece se o painel re-renderizar com os mesmos números)
+var IA_TIMEOUT_MS = 60000;
+
+function assinatura(r){ return [r.tipo, r.num, r.den].join('|'); }
+function semTags(h){ return String(h).replace(/<[^>]+>/g, '').replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim(); }
+
+// Texto da IA -> HTML seguro: escapa tudo e só então libera **negrito**.
+function iaTextoHTML(t){ return esc(t).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>'); }
+
+function contextoIA(r){
+  return {
+    indicador: r.tipo === 'm1' ? 'M1' : 'M2',
+    valor: Number(r.valor.toFixed(4)), limite: r.limite, margem: Number(r.margem.toFixed(4)),
+    faixaAtual: r.faixaAtual, faixaAbaixo: r.faixaAbaixo,
+    numerador: r.num, denominador: r.den,
+    colchaoSugerido: COLCHAO[r.tipo],
+    cenarios: r.cenarios.map(function(c){ return {rotulo: c.rotulo, quantidade: c.n, unidade: c.unidade, pctBase: c.pctBase}; }),
+    composicaoDenominador: (r.composicao || []).map(function(c){ return {rotulo: c.rotulo, quantidade: c.n, pctDenominador: c.pctBase}; }),
+    sugestoesFixas: r.sugestoes.map(semTags)
+  };
+}
+
+// Mesma função serverless usada na aba Análises (analises-pareto.js): recebe
+// {contexto, dados} e devolve {resumo, prioridades:[{motivo, acoes[]}]}.
+// Pode ser trocada em window.EMULTI_IA_URL. Sem chave de IA no painel.
+var URL_IA = 'https://saude-bucal-varjota.vercel.app/api/sugerir-acoes';
+function urlIa(){ return window.EMULTI_IA_URL || URL_IA; }
+
+// Monta o pedido no mesmo formato de "dados" da aba Análises, acrescido da
+// simulação e do que as sugestões fixas já dizem (para a IA não repetir).
+function dadosParaIA(r){
+  var c = contextoIA(r);
+  var un = r.tipo === 'm2' ? '%' : '';
+  return [{
+    equipe: 'Risco de queda de faixa — ' + c.indicador,
+    notaFinal: null,
+    indicadores: [{
+      indicador: c.indicador === 'M1' ? 'M1 — Atendimentos por pessoa' : 'M2 — Ações compartilhadas',
+      conceitoPeriodo: r.faixaAtual, valorPeriodo: r.valor, meses: []
+    }],
+    pedido: 'O indicador está ' + fmtDec(r.margem, 2) + un + ' acima do limite da faixa ' + r.faixaAtual + ' (> ' + fmtDec(r.limite, 2) + un + ') e cairia para ' + r.faixaAbaixo + '. '
+      + 'Gere de 3 a 5 ações NOVAS, específicas e quantificadas para NÃO perder a faixa, priorizadas por impacto, usando os cenários e a composição abaixo. '
+      + 'Não repita as sugestões fixas. Correções no PEC só são possíveis em até 24 horas. Responda em português, no formato de prioridades, com ações curtas.',
+    simulacao: {numerador: c.numerador, denominador: c.denominador, colchaoSugerido: c.colchaoSugerido, cenarios: c.cenarios, composicaoDenominador: c.composicaoDenominador},
+    sugestoesFixasJaExibidas: c.sugestoesFixas
+  }];
+}
+
+function chamarIA(r){
+  var url = urlIa();
+  if(!url) return Promise.reject(new Error('Endereço da IA não configurado.'));
+  var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  var timer = ctrl ? setTimeout(function(){ ctrl.abort(); }, IA_TIMEOUT_MS) : null;
+  return fetch(url, {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    signal: ctrl ? ctrl.signal : undefined,
+    body: JSON.stringify({contexto: 'emulti', dados: dadosParaIA(r)})
+  }).then(function(res){
+    return res.json().then(function(j){
+      if(!res.ok || !j || !Array.isArray(j.prioridades)) throw new Error('A IA não respondeu agora. Tente novamente em instantes.');
+      return j;
+    });
+  }).then(function(j){
+    var lista = [];
+    j.prioridades.forEach(function(p){
+      var acoes = (p && p.acoes || []).map(String).filter(Boolean);
+      if(acoes.length) lista = lista.concat(acoes);
+      else if(p && p.motivo) lista.push(String(p.motivo));
+    });
+    lista = lista.map(function(x){ return x.replace(/^\s*(?:[-•*]\s+|\d+[.)]\s+)/, '').trim(); }).filter(Boolean).slice(0, 8);
+    if(!lista.length) throw new Error('A IA não devolveu sugestões. Tente novamente.');
+    if(j.resumo && String(j.resumo).length < 400) lista.unshift('**Resumo:** ' + String(j.resumo).trim());
+    return lista;
+  }).catch(function(e){
+    if(e && e.name === 'AbortError') throw new Error('A IA demorou demais para responder. Tente novamente.');
+    if(e instanceof TypeError) throw new Error('Não foi possível falar com a IA agora (verifique a conexão).');
+    throw e;
+  }).then(function(v){ if(timer) clearTimeout(timer); return v; }, function(e){ if(timer) clearTimeout(timer); throw e; });
+}
+
+function iaListaHTML(lista){
+  return '<p class="rf-sub rf-sub-ia">Sugestões geradas por IA</p>'
+    + '<ul class="rf-list rf-list-ia">' + lista.map(function(s){ return '<li>' + iaTextoHTML(s) + '</li>'; }).join('') + '</ul>'
+    + '<p class="rf-ia-aviso">Geradas por IA a partir dos números do painel. Revise antes de aplicar.</p>';
+}
+
+function pintarIA(box, btn, estado, dados){
+  if(estado === 'carregando'){
+    box.innerHTML = '<p class="rf-ia-status" role="status"><span class="rf-spin" aria-hidden="true"></span>Analisando os números e montando sugestões…</p>';
+  } else if(estado === 'erro'){
+    box.innerHTML = '<p class="rf-ia-status rf-ia-erro" role="alert">' + esc(dados) + '</p>';
+  } else {
+    box.innerHTML = iaListaHTML(dados);
+  }
+  if(btn){
+    btn.disabled = estado === 'carregando';
+    btn.querySelector('.rf-ia-btn-t').textContent = estado === 'carregando' ? 'Gerando…' : (estado === 'ok' ? 'Gerar novamente' : 'Gerar sugestões por IA');
+  }
+}
+
+function aoClicarIA(ev){
+  var btn = ev.target && ev.target.closest ? ev.target.closest('[data-rf-ia-btn]') : null;
+  if(!btn || btn.disabled) return;
+  var tipo = btn.getAttribute('data-rf-ia-btn');
+  var r = ctxPorTipo[tipo];
+  var card = btn.closest('.risco-faixa');
+  var box = card && card.querySelector('[data-rf-ia-box]');
+  if(!r || !box) return;
+  pintarIA(box, btn, 'carregando');
+  chamarIA(r).then(function(lista){
+    iaCache[tipo] = {sig: assinatura(r), lista: lista};
+    pintarIA(box, btn, 'ok', lista);
+  }).catch(function(e){
+    pintarIA(box, btn, 'erro', (e && e.message) || 'Não foi possível gerar sugestões agora.');
+  });
+}
+
+if(typeof document !== 'undefined' && !window.__rfIaBound){
+  window.__rfIaBound = true;
+  document.addEventListener('click', aoClicarIA);
+}
+
 // HTML do bloco. Devolve '' quando não há risco.
 export function riscoFaixaHTML(tipo, num, den, bands, unidadeValor, detalhe){
   var r = simularRiscoFaixa(tipo, num, den, bands, detalhe);
@@ -137,6 +265,10 @@ export function riscoFaixaHTML(tipo, num, den, bands, unidadeValor, detalhe){
         }).join('') + '</div>';
   }
   var sug = r.sugestoes.map(function(s){ return '<li>' + s + '</li>'; }).join('');
+  ctxPorTipo[tipo] = r;
+  var cache = iaCache[tipo] && iaCache[tipo].sig === assinatura(r) ? iaCache[tipo].lista : null;
+  var btnIA = '<button type="button" class="rf-ia-btn" data-rf-ia-btn="' + tipo + '" title="Gera sugestões adicionais com IA, a partir dos números atuais deste indicador">'
+    + '<span aria-hidden="true">✨</span> <span class="rf-ia-btn-t">' + (cache ? 'Gerar novamente' : 'Gerar sugestões por IA') + '</span></button>';
   return '<div class="card risco-faixa">'
     + '<div class="rf-head"><span class="rf-icon">⚠️</span><div>'
     +   '<h4>Risco de queda de faixa — ' + (tipo === 'm1' ? 'M1' : 'M2') + '</h4>'
@@ -146,8 +278,9 @@ export function riscoFaixaHTML(tipo, num, den, bands, unidadeValor, detalhe){
     + '<p class="rf-sub">O que derrubaria a faixa (mantido o resto constante)</p>'
     + '<div class="rf-rows">' + rows + '</div>'
     + compHtml
-    + '<p class="rf-sub">Como evitar</p>'
+    + '<div class="rf-sub-row"><p class="rf-sub">Como evitar</p>' + btnIA + '</div>'
     + '<ul class="rf-list">' + sug + '</ul>'
+    + '<div class="rf-ia" data-rf-ia-box aria-live="polite">' + (cache ? iaListaHTML(cache) : '') + '</div>'
     + '<p class="rf-foot">Simulação aproximada sobre a janela atual de 4 meses; o painel não mede tudo que o cálculo oficial considera (ver Notas metodológicas).</p>'
     + '</div>';
 }
