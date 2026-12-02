@@ -1695,3 +1695,5 @@ h1,h2,h3,.serif{font-optical-sizing:auto;}
 .rf-spin{width:14px;height:14px;border:2px solid #E2BF77;border-top-color:#8A5A12;border-radius:50%;animation:rfspin .8s linear infinite;flex:0 0 auto;}
 @keyframes rfspin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.rf-spin{animation-duration:2.4s}}
+
+#tabPareto .ap-tabela tr.ap-grupo td{background:rgba(28,109,83,.08);font-weight:700;color:var(--ink);}
