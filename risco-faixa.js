@@ -182,8 +182,13 @@ function chamarIA(r){
     signal: ctrl ? ctrl.signal : undefined,
     body: JSON.stringify({contexto: 'emulti', dados: dadosParaIA(r)})
   }).then(function(res){
-    return res.json().then(function(j){
-      if(!res.ok || !j || !Array.isArray(j.prioridades)) throw new Error('A IA não respondeu agora. Tente novamente em instantes.');
+    return res.json().catch(function(){ return null; }).then(function(j){
+      if(!res.ok || !j || !Array.isArray(j.prioridades)){
+        // Mostra o motivo que o serviço devolveu (ex.: cota do Gemini, modelo indisponível).
+        var msg = (j && j.error) ? String(j.error) : 'A IA não respondeu agora (HTTP ' + res.status + '). Tente novamente em instantes.';
+        if(j && j.detalhe) msg += ' Detalhe: ' + String(j.detalhe);
+        throw new Error(msg);
+      }
       return j;
     });
   }).then(function(j){

@@ -462,7 +462,7 @@ function desenharPrioridades() {
         + '<p>' + escapeHtml(p.motivo) + '</p><ul>' + (p.acoes || []).map(function (x) { return '<li>' + escapeHtml(x) + '</li>'; }).join('') + '</ul></div>';
     }).join('');
     html += '<p class="ap-sub">' + (a.usouRegras
-      ? 'Sugestões por regras fixas' + (urlIa() ? ' (a IA não respondeu agora)' : '') + ': são mais genéricas. Revise com a equipe antes de aplicar.'
+      ? 'Sugestões por regras fixas' + (urlIa() ? ' (a IA não respondeu agora' + (a.motivoIa ? ' — motivo: ' + escapeHtml(a.motivoIa) : '') + ')' : '') + ': são mais genéricas. Revise com a equipe antes de aplicar.'
       : 'Sugestões geradas por IA — revise com a equipe antes de aplicar.') + '</p>';
   }
   box.innerHTML = html;
@@ -496,9 +496,26 @@ function gerarAnalise() {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ contexto: 'emulti', dados: dadosParaIa() }), signal: ctrl ? ctrl.signal : undefined
   })
-    .then(function (r) { return r.json().then(function (j) { if (!r.ok || !j || !Array.isArray(j.prioridades)) throw new Error('resposta inválida'); return j; }); })
+    .then(function (r) {
+      return r.json().catch(function () { return null; }).then(function (j) {
+        if (!r.ok || !j || !Array.isArray(j.prioridades)) {
+          var msg = (j && j.error) ? String(j.error) : 'HTTP ' + r.status;
+          if (j && j.detalhe) msg += ' Detalhe: ' + String(j.detalhe);
+          throw new Error(msg);
+        }
+        return j;
+      });
+    })
     .then(function (j) { estado.analise = { resumo: String(j.resumo || ''), prioridades: j.prioridades, usouRegras: false }; })
-    .catch(function () { estado.analise = regras; })
+    .catch(function (e) {
+      // Guarda o motivo pra mostrar na tela (antes era descartado).
+      var motivo = e && e.name === 'AbortError' ? 'a IA demorou mais de 60 s'
+        : e instanceof TypeError ? 'sem conexão com o serviço de IA'
+        : (e && e.message) || 'erro desconhecido';
+      regras.motivoIa = motivo;
+      console.warn('[IA Análises]', motivo);
+      estado.analise = regras;
+    })
     .then(function () { clearTimeout(timer); estado.carregandoIa = false; desenharPrioridades(); });
 }
 
