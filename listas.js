@@ -444,6 +444,72 @@ export function classificarAcaoM2Lista(name, headers, row){
     : classificarAcaoM2Participacao(headers, row);
 }
 
+// ---------- Registros que ainda podem ser corrigidos no PEC (prazo de 24 h) ----------
+// Varre "Resumo Atividade Coletiva" e "Resumo Reuniões" atrás de ações que hoje contam como
+// ESPECÍFICAS (só 1 profissional, ou reunião sem o tema Discussão de Caso/PTS) e foram
+// realizadas dentro do prazo. Quando a data vem com hora, o prazo é exato; quando vem só a data,
+// vale "hoje" (dentro do prazo) e "ontem" (pode estar no limite — conferir o horário no PEC).
+export var PRAZO_CORRECAO_HORAS = 24;
+function lerDataHoraRegistro(raw){
+  var t = String(raw === undefined || raw === null ? '' : raw).trim();
+  var m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ T,]+(\d{1,2}):(\d{2}))?/);
+  var y, mo, d, hh = null, mi = null;
+  if(m){ d = +m[1]; mo = +m[2]; y = +m[3]; if(m[4] !== undefined){ hh = +m[4]; mi = +m[5]; } }
+  else {
+    m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T]+(\d{1,2}):(\d{2}))?/);
+    if(!m) return null;
+    y = +m[1]; mo = +m[2]; d = +m[3]; if(m[4] !== undefined){ hh = +m[4]; mi = +m[5]; }
+  }
+  return {data: new Date(y, mo-1, d, hh === null ? 0 : hh, mi === null ? 0 : mi), temHora: hh !== null};
+}
+function situacaoPrazo(dt, agora){
+  if(!dt) return null;
+  if(dt.temHora){
+    var h = (agora.getTime() - dt.data.getTime()) / 3600000;
+    if(h < 0 || h >= PRAZO_CORRECAO_HORAS) return null;
+    return {exato: true, restantes: Math.max(0, PRAZO_CORRECAO_HORAS - h)};
+  }
+  var hoje = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate());
+  var dias = Math.round((hoje.getTime() - dt.data.getTime()) / 86400000);
+  if(dias === 0) return {exato: false, rotulo: 'hoje'};
+  if(dias === 1) return {exato: false, rotulo: 'ontem (prazo pode estar acabando)'};
+  return null;
+}
+export function registrosCorrigiveisNoPrazo(agora){
+  agora = agora || new Date();
+  var itens = [];
+  function txt(row, i){ return i < 0 ? '' : String(row[i] === undefined || row[i] === null ? '' : row[i]).trim(); }
+  var ac = estadoApp.latestSheets && estadoApp.latestSheets[suffixedName("Resumo Atividade Coletiva")];
+  if(ac && ac.rows){
+    var iD = colIndex(ac.headers, "data"), iT = colIndex(ac.headers, "tipo_atividade"), iR = colIndex(ac.headers, "responsavel");
+    ac.rows.forEach(function(r){
+      var sit = situacaoPrazo(lerDataHoraRegistro(r[iD]), agora);
+      if(!sit) return;
+      var c = classificarAcaoM2Atividade(ac.headers, r);
+      if(c.classe !== 'especifica') return;
+      var motivo = c.motivo === 'reuniaosemtema' ? 'Reunião sem o tema Discussão de Caso/PTS: se houve discussão de caso, marque o tema'
+        : c.motivo === 'sememulti' ? 'Nenhum profissional da eMulti registrado: confira o cadastro'
+        : 'Só 1 profissional registrado: se houve outro, registre como secundário (CNS diferente)';
+      itens.push({fonte: 'Atividade coletiva', data: txt(r, iD), tipo: txt(r, iT), resp: txt(r, iR), motivo: motivo, sit: sit});
+    });
+  }
+  var rr = estadoApp.latestSheets && estadoApp.latestSheets[suffixedName("Resumo Reuniões")];
+  if(rr && rr.rows){
+    var jD = colIndex(rr.headers, "data"), jT = colIndex(rr.headers, "tipo_reuniao"), jTema = colIndex(rr.headers, "temas_reuniao"), jQ = colIndex(rr.headers, "qtd_participantes"), jR = colIndex(rr.headers, "responsavel");
+    rr.rows.forEach(function(r){
+      var sit = situacaoPrazo(lerDataHoraRegistro(r[jD]), agora);
+      if(!sit) return;
+      var semTema = jTema < 0 || !temaEhDiscussaoCasoPts(txt(r, jTema));
+      var umSo = toInt(txt(r, jQ)) < 2;
+      if(!semTema && !umSo) return;
+      var motivo = semTema ? 'Reunião sem o tema Discussão de Caso/PTS: se houve discussão de caso, marque o tema'
+        : 'Só 1 participante registrado: se houve outro profissional, registre como secundário (CNS diferente)';
+      itens.push({fonte: 'Reunião', data: txt(r, jD), tipo: txt(r, jT), resp: txt(r, jR), motivo: motivo, sit: sit});
+    });
+  }
+  return itens;
+}
+
 function montarDetalhesAtividadeHTML(headers, row){
   var classificacao = classificarAcaoM2Atividade(headers, row);
   var iData = colIndex(headers, "data");

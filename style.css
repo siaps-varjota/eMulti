@@ -1661,3 +1661,19 @@ h1,h2,h3,.serif{font-optical-sizing:auto;}
 .rf-list li{margin-bottom:4px;}
 .rf-foot{margin:10px 0 0;font-size:14.3px;color:#7a7a72;}
 @media (max-width:640px){.rf-row{flex-direction:column;align-items:flex-start}.rf-row-r{text-align:left;white-space:normal}}
+
+/* ---- Aviso de prazo de correção (24 h) ---- */
+.aviso-prazo{position:fixed;top:16px;right:16px;z-index:9999;width:min(520px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;background:#FFF7E8;border:1.5px solid #E0B25A;border-radius:14px;padding:16px 18px;box-shadow:0 8px 28px rgba(0,0,0,.18);color:var(--ink);font-size:16px;line-height:1.5;}
+.ap-head{display:flex;gap:10px;align-items:flex-start;}
+.ap-icon{font-size:24px;line-height:1.2;}
+.ap-titulo{flex:1;font-size:18px;font-weight:700;color:#8A5A12;}
+.ap-fechar{border:0;background:transparent;font-size:26px;line-height:1;cursor:pointer;color:#8A5A12;padding:0 4px;}
+.ap-sub{margin:8px 0;font-size:15.5px;}
+.ap-lista{margin:0;padding-left:18px;font-size:15px;}
+.ap-lista li{margin-bottom:8px;}
+.ap-quando{color:#7a7a72;}
+.ap-motivo{color:#5b5b54;font-size:14px;}
+.ap-mais{margin:4px 0 0;font-size:14px;color:#7a7a72;}
+.ap-acoes{margin-top:10px;}
+.ap-ver{border:0;border-radius:999px;background:#8A5A12;color:#fff;font:inherit;font-weight:600;padding:8px 18px;cursor:pointer;}
+.ap-foot{margin:10px 0 0;font-size:13px;color:#7a7a72;}

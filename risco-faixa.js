@@ -103,7 +103,7 @@ export function simularRiscoFaixa(tipo, num, den, bands, detalhe){
       var t = 'Para ganhar um colchão de ' + fmtDec(COLCHAO.m2, 2) + ' p.p. (chegar a ' + fmtDec(alvo2, 2) + '%), é preciso <b>' + fmtInt(conv) + ' ações a mais contadas como compartilhadas</b>. ';
       t += 'Comece pelas atividades e reuniões marcadas como <b>Específica</b>: na aba M2, na lista <i>Resumo Atividade Coletiva</i>, filtre a coluna <b>AÇÃO M2</b> por Específica e abra <b>Detalhes</b> para ver o motivo; na lista <i>Resumo Reuniões</i>, confira a coluna de temas. ';
       if(cand > 0) t += 'Hoje há ' + fmtInt(cand) + ' (' + fmtInt(detalhe.acEsp || 0) + ' atividades coletivas e ' + fmtInt(detalhe.reunEsp || 0) + ' reuniões) para revisar. ';
-      t += 'Em cada uma, confirme se havia outro profissional: se sim, registre-o como secundário (CNS diferente) ou, nas reuniões, marque o tema Discussão de Caso/PTS, e finalize o registro no PEC.';
+      t += 'Em cada uma, confirme se havia outro profissional: se sim, registre-o como secundário (CNS diferente) ou, nas reuniões, marque o tema Discussão de Caso/PTS, e finalize o registro no PEC. <b>Atenção: a correção só é possível em até 24 horas</b>; ao abrir o painel, um aviso mostra o que ainda está no prazo.';
       if(novas != null) t += ' Outra forma de chegar lá: ' + fmtInt(novas) + ' novas ações compartilhadas.';
       res.sugestoes.push(t);
     }
