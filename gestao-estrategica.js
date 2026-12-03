@@ -3,6 +3,8 @@
 // Aba "Gestão Estratégica" — visível só para a categoria Coordenação (planilha LOGINS).
 // Etapa 1: coorte de retorno, cascata da variação (M1/M2), gráfico de controle semanal,
 // conversão coletiva → individual e comparação justa entre eMultis.
+// Etapa 2: pontos em jogo, rede de colaboração, faltas na nota, quadrante de produtividade
+// e qualidade do registro.
 // Tudo calculado no navegador com os mesmos dados que o painel já carrega
 // (Atendimentos, Participantes Ativ. Coletiva, série mensal e aba PROFISSIONAIS).
 // Atenção: a restrição é de exibição (o painel inteiro roda no navegador); quem tem login
@@ -13,23 +15,31 @@ import {
   EQUIPES, estadoApp, calcularSerieTendencia, colIndex, sheetToRows, parseBRDate,
   filtrarLinhasPorEquipe, filtrarAtividadesColetivasPorEquipe, criarFiltroResponsavelEmulti,
   profissionaisRoster, normalizeText, escapeHtml, createMultiSelect, monthShortLabel,
-  classificarM1, classificarM2, normalizarNomeProf, nomeEhDaEmultiDasEquipes
+  classificarM1, classificarM2, normalizarNomeProf, nomeEhDaEmultiDasEquipes,
+  nomeEhDaEmulti, calcularJanelaPeriodo, limparNomeResponsavel
 } from './nucleo.js';
+import { classificarAcaoM2Atividade } from './listas.js';
 import { latestRawSheets, latestWb } from './app.js';
 import { construirWb, mesesDoQuad, opcoesQuad, listarProfissionais, resultadoDoProfissional } from './analises-pareto.js';
 
 var DIA = 864e5;
 var MODULOS = [
+  { id: 'pontos', nome: 'Pontos em jogo' },
   { id: 'coorte', nome: 'Coorte de retorno' },
   { id: 'cascata', nome: 'Cascata da variação' },
   { id: 'controle', nome: 'Gráfico de controle' },
   { id: 'conversao', nome: 'Coletiva → individual' },
-  { id: 'comparacao', nome: 'Comparação justa' }
+  { id: 'comparacao', nome: 'Comparação justa' },
+  { id: 'rede', nome: 'Rede de colaboração' },
+  { id: 'faltas', nome: 'Faltas na nota' },
+  { id: 'quadrante', nome: 'Quadrante de produtividade' },
+  { id: 'qualidade', nome: 'Qualidade do registro' }
 ];
-var EM_BREVE = ['Pontos em jogo', 'Rede de colaboração', 'Faltas na nota', 'Quadrante de produtividade', 'Qualidade do registro'];
+var EM_BREVE = [];
 
 var st = {
-  montado: false, quad: null, equipes: [], modulo: 'coorte', charts: [],
+  montado: false, quad: null, equipes: [], modulo: 'pontos', charts: [],
+  pontosEq: '', pontosDesm: {}, qualEq: '', quadToken: 0,
   coorteProf: '', cascataEq: '', cascataInd: 'M1', cascataIni: null, cascataFim: null,
   controleMetrica: 'total', comparacaoModo: 'M1', cache: { wb: null, mapa: {} }, compToken: 0
 };
@@ -498,11 +508,452 @@ function htmlProfissionais(eqs, porEq) {
     + 'Uma ação compartilhada conta para cada profissional que participou dela, por isso a soma dos profissionais passa do total da equipe e a média deles é maior que a da barra de cima. * Profissional de outra eMulti que participou de atividades desta.</p>';
 }
 
+// =====================================================================
+// ETAPA 2
+// =====================================================================
+var PTS = { Regular: 0.25, Suficiente: 0.5, Bom: 0.75, 'Ótimo': 1 };
+var LIM = { M1: [1, 2, 3], M2: [1, 2.5, 5] };
+function faixa(v, ind) { var b = LIM[ind]; return v > b[2] ? 'Ótimo' : v > b[1] ? 'Bom' : v > b[0] ? 'Suficiente' : 'Regular'; }
+function pillF(c) { return c && c !== '—' ? '<span class="ge-pill ge-pill-' + normalizeText(c).toLowerCase() + '">' + c + '</span>' : ''; }
+function eqEscolhida(chaveSt) {
+  var eq = EQUIPES.filter(function (e) { return e.key === st[chaveSt]; })[0];
+  if (!eq || st.equipes.indexOf(eq) < 0) eq = st.equipes[0];
+  st[chaveSt] = eq.key;
+  return eq;
+}
+function pillsEquipe(chaveSt, attr) {
+  if (st.equipes.length < 2) return '';
+  return '<div class="ge-chips">' + st.equipes.map(function (e) {
+    return '<button type="button" class="ge-chip" ' + attr + '="' + e.key + '" aria-pressed="' + (e.key === st[chaveSt]) + '">' + escapeHtml(e.label) + '</button>';
+  }).join('') + '</div>';
+}
+// Mês da janela "de agora": o mês corrente se ele está no quadrimestre; senão o último mês do quadrimestre.
+function mesReferencia() {
+  var q = quadAtual(), meses = mesesDoQuad(q.ano, q.q), ag = new Date();
+  return meses.filter(function (m) { return m.getFullYear() === ag.getFullYear() && m.getMonth() === ag.getMonth(); })[0] || meses[meses.length - 1];
+}
+function isoData(v) {
+  var s = String(v == null ? '' : v).trim(), m = s.match(/^(\d{4})-(\d\d)-(\d\d)/);
+  if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
+  var d = parseBRDate(s);
+  return d ? dia(d) : null;
+}
+function nomeMes(d) { return d.toLocaleDateString('pt-BR', { month: 'long' }); }
+function trilho(ind, v, base) {
+  var b = LIM[ind], M = ind === 'M1' ? 4 : 7, p = function (x) { return Math.max(0, Math.min(x / M * 100, 100)); }, suf = ind === 'M2' ? '%' : '';
+  return '<div class="ge-meter"><div class="ge-meter-lab"><span><b>' + ind + '</b> sem as ações ' + fmt(base, 2) + suf + ' → com as marcadas <b>' + fmt(v, 2) + suf + '</b> ' + pillF(faixa(v, ind)) + '</span>'
+    + '<span>limites ' + b.map(function (x) { return fmt(x, ind === 'M2' ? 1 : 0) + suf; }).join(' · ') + '</span></div>'
+    + '<div class="ge-track" style="--a:' + p(b[0]) + '%;--b:' + p(b[1]) + '%;--c:' + p(b[2]) + '%"><i class="ge-mk ge-mk-base" style="left:' + p(base) + '%"></i><i class="ge-mk" style="left:' + p(v) + '%"></i></div></div>';
+}
+
+// ---------------------------------------------------------------------
+// 6) Pontos em jogo: ações concretas da janela atual, com o efeito na nota
+// ---------------------------------------------------------------------
+function calcPontos(eq) {
+  var ref = mesReferencia(), jan = calcularJanelaPeriodo(ref);
+  var pt = serieEquipe(eq, ref, 1)[0] || {};
+  var base = { n1: pt.numeradorM1 || 0, d1: pt.denominadorM1 || 0, n2: pt.numeradorM2 || 0, d2: pt.denominadorM2 || 0 };
+  var acoes = [];
+  // Pessoas da janela (atendimentos individuais de profissional da eMulti)
+  var pes = {};
+  atendimentos([eq]).forEach(function (a) {
+    if (a.d < jan.inicio || a.d > jan.fim || !nomeEhDaEmulti(a.prof)) return;
+    var p = pes[a.nome] = pes[a.nome] || { n: 0, ult: null, prof: '' };
+    p.n++;
+    if (!p.ult || a.d >= p.ult) { p.ult = a.d; p.prof = a.prof; }
+  });
+  var fimPrimeiro = new Date(jan.inicio.getFullYear(), jan.inicio.getMonth() + 1, 0);
+  var proxMes = new Date(ref.getFullYear(), ref.getMonth() + 1, 1);
+  var lim60 = new Date(hoje().getTime() - 60 * DIA);
+  var saem = {}, unica = {};
+  Object.keys(pes).forEach(function (k) {
+    var p = pes[k], prof = limparNomeResponsavel(p.prof) || 'Sem profissional';
+    if (p.ult <= fimPrimeiro) saem[prof] = (saem[prof] || 0) + 1;
+    else if (p.n === 1 && p.ult >= lim60) unica[prof] = (unica[prof] || 0) + 1;
+  });
+  var topo = function (o) { return Object.keys(o).sort(function (a, b) { return o[b] - o[a]; }).slice(0, 6); };
+  topo(saem).forEach(function (prof) {
+    acoes.push({ id: 'saem|' + prof, ind: 'M1', n: saem[prof], ef: 'retornos', prazo: 'até o fim de ' + nomeMes(ref),
+      acao: 'Reatender ' + saem[prof] + ' pessoa' + (saem[prof] > 1 ? 's' : '') + ' de ' + prof + ' com último atendimento em ' + nomeMes(jan.inicio) + ' (saem da janela em ' + nomeMes(proxMes) + ')' });
+  });
+  topo(unica).forEach(function (prof) {
+    acoes.push({ id: 'unica|' + prof, ind: 'M1', n: unica[prof], ef: 'retornos', prazo: 'próximas semanas',
+      acao: 'Agendar 2º atendimento para ' + unica[prof] + ' pessoa' + (unica[prof] > 1 ? 's' : '') + ' de ' + prof + ' com consulta única nos últimos 60 dias' });
+  });
+  // Faltosos recentes (último desfecho = Faltou, nos últimos 60 dias), dos profissionais desta eMulti
+  var fd = window.__emultiFaltasDados ? window.__emultiFaltasDados() : null, faltosos = {}, ultimo = {};
+  (fd && fd.hist || []).forEach(function (h) {
+    if (h.Desfecho !== 'Realizado' && h.Desfecho !== 'Faltou') return;
+    var d = isoData(h['Data agendada']), k = normalizeText(h.Nome);
+    if (!d || !k) return;
+    if (!ultimo[k] || d > ultimo[k].d) ultimo[k] = { d: d, falta: h.Desfecho === 'Faltou', prof: String(h.Profissional || '').trim() };
+  });
+  Object.keys(ultimo).forEach(function (k) {
+    var u = ultimo[k];
+    if (u.falta && u.d >= lim60 && u.prof && nomeEhDaEmultiDasEquipes(u.prof, [eq])) faltosos[u.prof] = (faltosos[u.prof] || 0) + 1;
+  });
+  var totFalt = Object.keys(faltosos).reduce(function (s2, k) { return s2 + faltosos[k]; }, 0);
+  if (totFalt) acoes.push({ id: 'faltas', ind: 'M1', n: totFalt, ef: 'retornos', prazo: 'esta semana',
+    acao: 'Remarcar e confirmar por telefone/WhatsApp ' + totFalt + ' pessoa' + (totFalt > 1 ? 's' : '') + ' que faltaram ao último agendamento (' + topo(faltosos).slice(0, 3).map(function (p) { return nomeCurto(p) + ' ' + faltosos[p]; }).join(', ') + ')' });
+  // M2: ações registradas como específicas hoje/ontem (ainda corrigíveis no PEC)
+  var f = filtrarAtividadesColetivasPorEquipe(latestRawSheets['Participantes Ativ. Coletiva'], latestRawSheets['Resumo Atividade Coletiva'], [eq]);
+  var rac = f && f.rac ? sheetToRows(f.rac) : [], corrig = 0;
+  if (rac.length > 1) {
+    var h0 = rac[0], iD = colIndex(h0, 'data'), ontem = new Date(hoje().getTime() - DIA);
+    rac.slice(1).forEach(function (r) {
+      var d = parseBRDate(r[iD]);
+      if (!d || dia(d) < ontem) return;
+      var c = classificarAcaoM2Atividade(h0, r);
+      if (c.classe === 'especifica' && (c.motivo === 'umprofissional' || c.motivo === 'reuniaosemtema')) corrig++;
+    });
+  }
+  if (corrig) acoes.push({ id: 'corrig', ind: 'M2', n: corrig, ef: 'compartilhadas', corrige: true, prazo: 'hoje (prazo de 24 h)',
+    acao: 'Corrigir no PEC ' + corrig + ' atividade' + (corrig > 1 ? 's' : '') + ' registrada' + (corrig > 1 ? 's' : '') + ' hoje/ontem como específica (incluir o 2º profissional ou o tema Discussão de caso/PTS)' });
+  // Metas para a próxima faixa
+  var v1 = base.d1 ? base.n1 / base.d1 : 0, v2 = base.d2 ? 100 * base.n2 / base.d2 : 0;
+  var f2 = faixa(v2, 'M2'), U2 = { Regular: 1, Suficiente: 2.5, Bom: 5 }[f2];
+  if (U2 && base.d2) {
+    var x = Math.max(1, Math.floor((U2 * base.d2 - 100 * base.n2) / (100 - U2)) + 1);
+    if (x <= base.d2 * 0.25) acoes.push({ id: 'meta2', ind: 'M2', n: x, ef: 'compartilhadas', prazo: 'até o fim de ' + nomeMes(ref),
+      acao: 'Registrar ' + x + ' ações compartilhadas novas (atendimento em dupla, coletiva com 2 profissionais ou discussão de caso/PTS) para o M2 chegar a ' + { Regular: 'Suficiente', Suficiente: 'Bom', Bom: 'Ótimo' }[f2] });
+  }
+  var f1 = faixa(v1, 'M1'), U1 = { Regular: 1, Suficiente: 2, Bom: 3 }[f1];
+  if (U1 && base.d1) {
+    var r1 = Math.max(1, Math.floor(U1 * base.d1 - base.n1) + 1);
+    if (r1 <= base.d1 * 0.3) acoes.push({ id: 'meta1', ind: 'M1', n: r1, ef: 'retornos', prazo: 'até o fim de ' + nomeMes(ref),
+      acao: 'Meta: ' + r1 + ' retornos de quem já está na base para o M1 chegar a ' + { Regular: 'Suficiente', Suficiente: 'Bom', Bom: 'Ótimo' }[f1] });
+  }
+  // Ordem: quanto cada ação anda do caminho até a próxima faixa do seu indicador
+  acoes.forEach(function (a) {
+    if (a.ind === 'M1') { a.delta = base.d1 ? a.n / base.d1 : 0; a.falta = U1 ? U1 - v1 : null; }
+    else { a.delta = base.d2 ? 100 * ((base.n2 + a.n) / (base.d2 + (a.corrige ? 0 : a.n)) - base.n2 / base.d2) : 0; a.falta = U2 ? U2 - v2 : null; }
+    a.prio = a.falta ? a.delta / a.falta : a.delta;
+  });
+  // metas por último: são alvos, não ações concretas
+  acoes.sort(function (a, b) { var ma = a.id.indexOf('meta') === 0, mb = b.id.indexOf('meta') === 0; return ma !== mb ? (ma ? 1 : -1) : b.prio - a.prio; });
+  return { eq: eq, ref: ref, base: base, acoes: acoes, agendaCarregada: !!(fd && fd.hist && fd.hist.length) };
+}
+function projetar(P) {
+  var n1 = P.base.n1, d1 = P.base.d1, n2 = P.base.n2, d2 = P.base.d2;
+  P.acoes.forEach(function (a) {
+    if (st.pontosDesm[a.id]) return;
+    if (a.id === 'meta1' || a.id === 'meta2') return; // metas não somam com as ações concretas
+    if (a.ind === 'M1') n1 += a.n; else { n2 += a.n; if (!a.corrige) d2 += a.n; }
+  });
+  var m1 = d1 ? n1 / d1 : 0, m2 = d2 ? 100 * n2 / d2 : 0;
+  return { m1: m1, m2: m2, nota: PTS[faixa(m1, 'M1')] * 6 + PTS[faixa(m2, 'M2')] * 4 };
+}
+function htmlPontos() {
+  var eq = eqEscolhida('pontosEq'), P = calcPontos(eq);
+  var b1 = P.base.d1 ? P.base.n1 / P.base.d1 : 0, b2 = P.base.d2 ? 100 * P.base.n2 / P.base.d2 : 0;
+  var notaBase = PTS[faixa(b1, 'M1')] * 6 + PTS[faixa(b2, 'M2')] * 4, pr = projetar(P);
+  var marcadas = P.acoes.filter(function (a) { return !st.pontosDesm[a.id] && a.id.indexOf('meta') !== 0; }).length;
+  var titulo = P.acoes.length ? (pr.nota > notaBase ? 'As ações marcadas levam a nota da janela de ' + fmt(notaBase, 2) + ' para ' + fmt(pr.nota, 2) : 'As ações marcadas mantêm a nota da janela em ' + fmt(notaBase, 2) + '; veja as metas para subir de faixa') : 'Nenhuma ação pendente encontrada para ' + eq.label;
+  return '<h3 class="ge-achado">' + escapeHtml(titulo) + '</h3>' + pillsEquipe('pontosEq', 'data-ge-pontos-eq')
+    + '<div class="ge-kpis"><div><span>Nota da janela, sem as ações</span><b>' + fmt(notaBase, 2) + '</b></div><div><span>Com as ações marcadas</span><b>' + fmt(pr.nota, 2) + '</b></div><div><span>Pontos em jogo</span><b>' + sinal(pr.nota - notaBase, 2) + '</b></div><div><span>Ações marcadas</span><b>' + marcadas + '</b></div></div>'
+    + trilho('M1', pr.m1, b1) + trilho('M2', pr.m2, b2)
+    + (P.acoes.length ? '<div class="ge-scroll"><table class="data-table ge-tab ge-tab-acoes"><thead><tr><th>No plano</th><th>Ação</th><th>Indicador</th><th>Prazo</th><th>Efeito</th><th>Variação</th></tr></thead><tbody>'
+      + P.acoes.map(function (a) {
+        var meta = a.id.indexOf('meta') === 0, on = !st.pontosDesm[a.id];
+        return '<tr class="' + (meta ? 'ge-meta' : on ? '' : 'ge-off') + '"><td>' + (meta ? '<small>meta</small>' : '<input type="checkbox" data-ge-acao="' + escapeHtml(a.id) + '"' + (on ? ' checked' : '') + ' aria-label="Incluir no plano">') + '</td>'
+          + '<td>' + escapeHtml(a.acao) + '</td><td><span class="ge-tag ge-tag-' + a.ind + '">' + a.ind + '</span></td><td>' + escapeHtml(a.prazo) + '</td>'
+          + '<td style="white-space:nowrap">+' + fmtInt(a.n) + ' ' + a.ef + '</td><td style="white-space:nowrap">' + sinal(a.delta, 2) + (a.ind === 'M2' ? ' p.p.' : '') + '</td></tr>';
+      }).join('') + '</tbody></table></div>' : '')
+    + (P.agendaCarregada ? '' : '<p class="ge-nota"><button type="button" class="ge-chip" data-ge-carregar-agenda>Carregar agendamentos</button> para incluir quem faltou ao último agendamento.</p>')
+    + '<p class="ge-nota">Janela atual = 4 meses até ' + monthShortLabel(P.ref) + '. Nota da janela = pontos de M1 (×6) e M2 (×4) da janela atual, não a média do quadrimestre. Ordem: quanto cada ação anda do caminho até a próxima faixa do seu indicador. '
+    + 'Cada retorno soma 1 atendimento sem aumentar as pessoas; corrigir uma atividade no PEC transforma 1 específica em compartilhada; uma compartilhada nova soma no numerador e no total. As metas (sem caixa) mostram quanto falta para subir de faixa e não entram na soma.</p>';
+}
+
+// ---------------------------------------------------------------------
+// 7) Rede de colaboração (atividades coletivas com 2+ profissionais)
+// ---------------------------------------------------------------------
+function calcRede(eqs) {
+  var ini = inicioDoQuad().getTime(), fim = fimDoQuad().getTime();
+  var f = filtrarAtividadesColetivasPorEquipe(latestRawSheets['Participantes Ativ. Coletiva'], latestRawSheets['Resumo Atividade Coletiva'], eqs);
+  var rows = f && f.part ? sheetToRows(f.part) : [];
+  var h = rows[0] || [], iD = colIndex(h, 'data'), iId = colIndex(h, 'id_atividade'), iR = 3, iT = colIndex(h, 'tipo_atividade');
+  var iProfs = [1, 2, 3, 4, 5].map(function (n) { return colIndex(h, 'profissional ' + n); }).filter(function (i) { return i >= 0; });
+  var ativ = {};
+  rows.slice(1).forEach(function (r) {
+    var d = parseBRDate(r[iD]);
+    if (!d || d.getTime() < ini || d.getTime() > fim) return;
+    var id = iId >= 0 && String(r[iId] || '').trim() ? 'id:' + String(r[iId]).trim() : [dia(d).getTime(), limparNomeResponsavel(r[iR]), iT >= 0 ? r[iT] : ''].join('|');
+    var a = ativ[id] = ativ[id] || {};
+    [limparNomeResponsavel(r[iR])].concat(iProfs.map(function (i) { return String(r[i] || '').trim(); })).forEach(function (n) {
+      if (n) a[normalizarNomeProf(n)] = n;
+    });
+  });
+  var nomes = {}, rosterEq = {};
+  profissionaisRoster.forEach(function (p) { if (eqs.some(function (e) { return e.key === p.equipeKey; })) { var k = normalizarNomeProf(p.nome); rosterEq[k] = p.nome; nomes[k] = p.nome; } });
+  var OUT = '__outros', pares = {}, total = {}, nAtiv = 0;
+  Object.keys(ativ).forEach(function (id) {
+    var ks = Object.keys(ativ[id]);
+    if (ks.length < 2) return;
+    var ids = {};
+    ks.forEach(function (k) { ids[rosterEq[k] ? k : (nomeEhDaEmulti(ativ[id][k]) ? (nomes[k] = ativ[id][k], k) : OUT)] = true; });
+    var lista = Object.keys(ids);
+    if (lista.length < 2) return;
+    nAtiv++;
+    lista.forEach(function (a) { total[a] = (total[a] || 0) + 1; lista.forEach(function (b) { if (a < b) { var c = a + '§' + b; pares[c] = (pares[c] || 0) + 1; } }); });
+  });
+  nomes[OUT] = 'Outros profissionais da APS';
+  var profs = Object.keys(rosterEq).sort(function (a, b) { return (total[b] || 0) - (total[a] || 0) || rosterEq[a].localeCompare(rosterEq[b], 'pt-BR'); });
+  Object.keys(total).forEach(function (k) { if (k !== OUT && profs.indexOf(k) < 0) profs.push(k); });
+  if (total[OUT]) profs.push(OUT);
+  return { profs: profs, nomes: nomes, pares: pares, total: total, nAtiv: nAtiv, isolados: Object.keys(rosterEq).filter(function (k) { return !total[k]; }) };
+}
+function htmlRede() {
+  var R = calcRede(st.equipes);
+  var par = function (a, b) { return R.pares[a < b ? a + '§' + b : b + '§' + a] || 0; };
+  var duplas = Object.keys(R.pares).map(function (c) { var x = c.split('§'); return { a: x[0], b: x[1], n: R.pares[c] }; }).sort(function (a, b) { return b.n - a.n; });
+  var mx = Math.max.apply(null, duplas.map(function (d) { return d.n; }).concat([1]));
+  var titulo = !R.nAtiv ? 'Nenhuma atividade coletiva compartilhada no quadrimestre' : (duplas.length ? nomeCurto(R.nomes[duplas[0].a]) + ' + ' + nomeCurto(R.nomes[duplas[0].b]) + ' é a dupla que mais compartilha (' + duplas[0].n + ')' : '') + (R.isolados.length ? '; ' + R.isolados.length + (R.isolados.length > 1 ? ' profissionais' : ' profissional') + ' sem nenhuma' : '');
+  var cab = R.profs.map(function (k) { return '<th title="' + escapeHtml(R.nomes[k]) + '">' + escapeHtml(k === '__outros' ? 'Outros APS' : nomeCurto(R.nomes[k])) + '</th>'; }).join('');
+  return '<h3 class="ge-achado">' + escapeHtml(titulo) + '</h3>'
+    + (R.profs.length ? '<div class="ge-scroll"><table class="data-table ge-tab ge-rede"><thead><tr><th>Profissional</th>' + cab + '<th>Atividades</th></tr></thead><tbody>'
+      + R.profs.map(function (a) {
+        var iso = !R.total[a];
+        return '<tr' + (iso ? ' class="ge-isolado"' : '') + '><td>' + escapeHtml(R.nomes[a]) + '</td>' + R.profs.map(function (b) {
+          if (a === b) return '<td class="ge-vazio">·</td>';
+          var n = par(a, b);
+          return '<td' + (n ? ' style="background:color-mix(in srgb,#C68A3D ' + Math.round(15 + n / mx * 70) + '%,var(--surface))"' : '') + '>' + (n || '') + '</td>';
+        }).join('') + '<td><b>' + (R.total[a] || 0) + '</b></td></tr>';
+      }).join('') + '</tbody></table></div>' : '')
+    + (duplas.length ? '<div class="ge-barras" style="margin-top:14px">' + duplas.slice(0, 6).map(function (d) {
+      return '<div class="ge-bl"><span class="ge-bl-r">' + escapeHtml((d.a === '__outros' ? 'Outros APS' : nomeCurto(R.nomes[d.a])) + ' + ' + (d.b === '__outros' ? 'Outros APS' : nomeCurto(R.nomes[d.b]))) + '</span><span class="ge-bar"><i style="width:' + (d.n / mx * 100).toFixed(1) + '%;background:#C68A3D"></i></span><span class="ge-bl-v"><b>' + d.n + '</b> atividades</span></div>';
+    }).join('') + '</div>' : '')
+    + (R.isolados.length ? '<p class="ge-nota"><b>Sem nenhuma atividade compartilhada no quadrimestre:</b> ' + R.isolados.map(function (k) { return escapeHtml(R.nomes[k]); }).join(', ') + '. Boas portas de entrada: discussão de caso/PTS e grupos conduzidos em dupla.</p>' : '')
+    + '<p class="ge-nota">Conta as atividades coletivas do quadrimestre com 2 ou mais profissionais (responsável + profissionais 1 a 5 da lista de participantes); cada atividade conta uma vez para cada dupla. Profissionais de fora da eMulti (eSF, eSB e outros da APS) aparecem juntos em "Outros APS". Atendimentos individuais compartilhados não entram: a extração traz só 1 profissional por atendimento.</p>';
+}
+
+// ---------------------------------------------------------------------
+// 8) Faltas na nota
+// ---------------------------------------------------------------------
+function calcFaltas(eqs) {
+  var fd = window.__emultiFaltasDados ? window.__emultiFaltasDados() : null;
+  if (!fd) return { indisponivel: true };
+  if (!(fd.hist && fd.hist.length)) return { carregando: true };
+  var ini = inicioDoQuad(), fim = fimDoQuad(), ref = mesReferencia(), jan = calcularJanelaPeriodo(ref);
+  var porProf = {}, faltJan = 0, tot = { real: 0, falt: 0 };
+  fd.hist.forEach(function (h) {
+    if (h.Desfecho !== 'Realizado' && h.Desfecho !== 'Faltou') return;
+    var d = isoData(h['Data agendada']), prof = String(h.Profissional || '').trim();
+    if (!d || !prof || !nomeEhDaEmultiDasEquipes(prof, eqs)) return;
+    var falta = h.Desfecho === 'Faltou';
+    if (falta && d >= jan.inicio && d <= jan.fim) faltJan++;
+    if (d < ini || d > fim) return;
+    var p = porProf[prof] = porProf[prof] || { prof: prof, real: 0, falt: 0 };
+    if (falta) { p.falt++; tot.falt++; } else { p.real++; tot.real++; }
+  });
+  var n1 = 0, d1 = 0;
+  eqs.forEach(function (eq) { var pt = serieEquipe(eq, ref, 1)[0] || {}; n1 += pt.numeradorM1 || 0; d1 += pt.denominadorM1 || 0; });
+  var lista = Object.keys(porProf).map(function (k) { return porProf[k]; }).sort(function (a, b) { return b.falt - a.falt; });
+  return { lista: lista, tot: tot, faltJan: faltJan, n1: n1, d1: d1, ref: ref };
+}
+function htmlFaltas() {
+  var F = calcFaltas(st.equipes);
+  if (F.indisponivel) return '<h3 class="ge-achado">Os agendamentos não estão disponíveis nesta sessão</h3>';
+  if (F.carregando) {
+    if (window.__emultiAgendaCarregar) window.__emultiAgendaCarregar();
+    return '<h3 class="ge-achado">Carregando o histórico de agendamentos…</h3><p class="ge-nota">Os dados vêm da aba Agendamentos (Realizado/Faltou). Se demorar, abra a aba Agendamentos uma vez.</p>';
+  }
+  var m1 = F.d1 ? F.n1 / F.d1 : 0, m1s = F.d1 ? (F.n1 + F.faltJan) / F.d1 : 0, custo = m1s - m1;
+  var taxa = F.tot.real + F.tot.falt ? F.tot.falt / (F.tot.real + F.tot.falt) * 100 : 0;
+  var fx = faixa(m1, 'M1'), lim = { Regular: null, Suficiente: 1, Bom: 2, 'Ótimo': 3 }[fx], margem = lim != null ? m1 - lim : null;
+  var titulo = F.faltJan ? 'As faltas da janela atual custaram ' + fmt(custo, 2) + ' no M1' + (margem != null && margem > 0 ? ' (' + fmt(Math.min(100, custo / (margem + custo) * 100), 0) + '% da folga até a faixa de baixo)' : '') : 'Nenhuma falta registrada na janela atual';
+  var mx = Math.max.apply(null, F.lista.map(function (p) { return p.falt; }).concat([1]));
+  return '<h3 class="ge-achado">' + escapeHtml(titulo) + '</h3>'
+    + '<div class="ge-kpis"><div><span>Faltas no quadrimestre</span><b>' + fmtInt(F.tot.falt) + '</b></div><div><span>Absenteísmo</span><b>' + fmt(taxa, 1) + '%</b></div><div><span>M1 da janela</span><b>' + fmt(m1, 2) + '</b></div><div><span>M1 sem as faltas</span><b>' + fmt(m1s, 2) + '</b></div></div>'
+    + '<div class="ge-barras">' + F.lista.map(function (p) {
+      var t = p.real + p.falt ? p.falt / (p.real + p.falt) * 100 : 0;
+      return '<div class="ge-bl"><span class="ge-bl-r">' + escapeHtml(p.prof) + '<small>' + fmtInt(p.real + p.falt) + ' agendamentos com desfecho · ' + fmt(t, 0) + '% de faltas</small></span>'
+        + '<span class="ge-bar"><i style="width:' + (p.falt / mx * 100).toFixed(1) + '%;background:#B5474B"></i></span>'
+        + '<span class="ge-bl-v"><b>' + fmtInt(p.falt) + '</b> faltas<small>' + (F.d1 ? '−' + fmt(p.falt / F.d1, 3) + ' no M1' : '') + '</small></span></div>';
+    }).join('') + '</div>'
+    + '<p class="ge-nota">Cada falta a um retorno é um atendimento que não entrou no numerador do M1. "M1 sem as faltas" soma as faltas da janela atual (4 meses até ' + monthShortLabel(F.ref) + ') ao numerador, mantidas as pessoas. As barras por profissional são do quadrimestre escolhido. Fonte: histórico da aba Agendamentos (desfechos Realizado/Faltou).</p>';
+}
+
+// ---------------------------------------------------------------------
+// 9) Quadrante de produtividade (agenda usada × média por pessoa)
+// ---------------------------------------------------------------------
+var quadDados = null;
+function carregarQuadrante() {
+  var box = el('geQuadBox');
+  if (!box) return;
+  var token = ++st.quadToken, q = quadAtual(), eqs = st.equipes.slice();
+  var ini = inicioDoQuad(), fim = fimDoQuad();
+  var isoD = function (d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); };
+  if (!window.__emultiPotencialAg) { box.innerHTML = '<p class="ge-vazio">O potencial de agenda não está disponível nesta sessão.</p>'; return; }
+  window.__emultiPotencialAg().then(function (pot) {
+    if (token !== st.quadToken || !el('geQuadBox')) return;
+    var realizados = {};
+    atendimentos(eqs).forEach(function (a) { if (a.d >= ini && a.d <= fim) { var k = normalizarNomeProf(a.prof); realizados[k] = (realizados[k] || 0) + a.qtd; } });
+    var jobs = [];
+    eqs.forEach(function (eq) { listarProfissionais([eq]).forEach(function (n) { if (nomeEhDaEmultiDasEquipes(n, [eq])) jobs.push({ eq: eq, nome: n }); }); });
+    var pontos = [], semAgenda = [], vistos = {}, i = 0;
+    (function passo() {
+      if (token !== st.quadToken || !el('geQuadBox')) return;
+      for (var fimL = Math.min(i + 3, jobs.length); i < fimL; i++) {
+        var j = jobs[i], k = normalizarNomeProf(j.nome);
+        if (vistos[k]) continue;
+        vistos[k] = true;
+        var l = linhaProf(j.eq, q, j.nome), cap = 0;
+        try { cap = pot.potencial(j.nome, isoD(ini), isoD(fim)) || 0; } catch (e) { cap = 0; }
+        var feitos = realizados[k] || 0, m1 = l && l.r ? l.r.m1 : null;
+        if (!cap) { semAgenda.push(j.nome); continue; }
+        if (m1 == null) continue;
+        pontos.push({ nome: j.nome, x: Math.min(feitos / cap * 100, 150), xr: feitos / cap * 100, y: m1, feitos: feitos, cap: cap });
+      }
+      if (i < jobs.length) { el('geQuadBox').innerHTML = '<p class="ge-vazio">Calculando… ' + i + ' de ' + jobs.length + '</p>'; setTimeout(passo, 0); return; }
+      quadDados = { pontos: pontos, semAgenda: semAgenda };
+      el('geQuadBox').innerHTML = htmlQuadranteCorpo(quadDados);
+      desenharQuadrante(quadDados);
+    })();
+  }).catch(function (e) { if (el('geQuadBox')) el('geQuadBox').innerHTML = '<p class="ge-vazio">Não foi possível ler as agendas: ' + escapeHtml(e && e.message || e) + '</p>'; });
+}
+var ZONAS = [
+  { nome: 'Agenda com folga e bom retorno', dica: 'abrir agenda para pessoas novas', cor: '#6B8F71' },
+  { nome: 'Agenda cheia e bom retorno', dica: 'manter; risco de sobrecarga', cor: '#2F6F5E' },
+  { nome: 'Agenda com folga e pouco retorno', dica: 'agendar retornos na própria agenda', cor: '#B5474B' },
+  { nome: 'Agenda cheia de gente nova', dica: 'reservar vagas de retorno', cor: '#C68A3D' }
+];
+function zonaDe(p) { return (p.y >= 2 ? 0 : 2) + (p.xr >= 70 ? 1 : 0); }
+function htmlQuadranteCorpo(D) {
+  if (!D.pontos.length) return '<p class="ge-vazio">Nenhum profissional com agenda configurada e M1 calculado no quadrimestre.</p>' + (D.semAgenda.length ? '<p class="ge-nota">Sem agenda configurada: ' + D.semAgenda.map(escapeHtml).join(', ') + '.</p>' : '');
+  var cont = [0, 0, 0, 0]; D.pontos.forEach(function (p) { cont[zonaDe(p)]++; });
+  var porZona = ZONAS.map(function (z, i) { return '<div class="ge-zona" style="border-color:' + z.cor + '"><b>' + z.nome + '</b><span>' + cont[i] + (cont[i] === 1 ? ' profissional' : ' profissionais') + ' · ' + z.dica + '</span><small>' + D.pontos.filter(function (p) { return zonaDe(p) === i; }).map(function (p) { return escapeHtml(nomeCurto(p.nome)); }).join(', ') + '</small></div>'; }).join('');
+  return '<div class="ge-fig" style="height:400px"><canvas id="geQuadChart"></canvas></div><div class="ge-zonas">' + porZona + '</div>'
+    + (D.semAgenda.length ? '<p class="ge-nota">Sem agenda configurada (fora do gráfico): ' + D.semAgenda.map(escapeHtml).join(', ') + '.</p>' : '');
+}
+function htmlQuadrante() {
+  var titulo = 'Agenda usada × retorno de cada profissional no quadrimestre';
+  return '<h3 class="ge-achado">' + titulo + '</h3><div id="geQuadBox"><p class="ge-vazio">Lendo as agendas…</p></div>'
+    + '<p class="ge-nota">Eixo horizontal: atendimentos individuais realizados ÷ vagas da agenda no quadrimestre até hoje (mesmo cálculo do "Potencial de atendimento", que desconta feriados, folgas e imprevistos). Eixo vertical: M1 do profissional (mesma metodologia da "Nota obtida por profissional"). Linhas: 70% da agenda e M1 = 2 (limite da faixa Bom).</p>';
+}
+function desenharQuadrante(D) {
+  var cv = el('geQuadChart');
+  if (!cv || typeof Chart === 'undefined') return;
+  var maxX = Math.max(110, Math.ceil(Math.max.apply(null, D.pontos.map(function (p) { return p.x; })) / 10) * 10 + 10);
+  var maxY = Math.max(4, Math.ceil(Math.max.apply(null, D.pontos.map(function (p) { return p.y; })) + 0.5));
+  st.charts.push(new Chart(cv.getContext('2d'), {
+    type: 'scatter',
+    data: { datasets: [{ data: D.pontos.map(function (p) { return { x: p.x, y: p.y }; }), pointRadius: 7, pointHoverRadius: 9, backgroundColor: D.pontos.map(function (p) { return ZONAS[zonaDe(p)].cor; }), borderColor: '#fff', borderWidth: 2 }] },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false,
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: function (it) { var p = D.pontos[it.dataIndex]; return p.nome + ': ' + fmt(p.xr, 0) + '% da agenda (' + fmtInt(p.feitos) + ' de ' + fmtInt(p.cap) + ' vagas) · M1 ' + fmt(p.y, 2); } } } },
+      scales: {
+        x: { min: 0, max: maxX, title: { display: true, text: '% da agenda usada' }, ticks: { callback: function (v) { return v + '%'; } } },
+        y: { min: 0, max: maxY, title: { display: true, text: 'M1 do profissional' } }
+      }
+    },
+    plugins: [{ id: 'geQuadrantes', beforeDatasetsDraw: function (ch) {
+      var c = ch.ctx, xs = ch.scales.x, ys = ch.scales.y, a = ch.chartArea, x70 = xs.getPixelForValue(70), y2 = ys.getPixelForValue(2);
+      c.save();
+      [[a.left, a.top, x70, y2, 0], [x70, a.top, a.right, y2, 1], [a.left, y2, x70, a.bottom, 2], [x70, y2, a.right, a.bottom, 3]].forEach(function (z) {
+        c.fillStyle = ZONAS[z[4]].cor; c.globalAlpha = 0.08; c.fillRect(z[0], z[1], z[2] - z[0], z[3] - z[1]);
+      });
+      c.globalAlpha = 0.7; c.strokeStyle = '#6E7872'; c.setLineDash([5, 4]);
+      c.beginPath(); c.moveTo(x70, a.top); c.lineTo(x70, a.bottom); c.moveTo(a.left, y2); c.lineTo(a.right, y2); c.stroke();
+      c.restore();
+    }, afterDatasetsDraw: function (ch) {
+      var c = ch.ctx, meta = ch.getDatasetMeta(0), a = ch.chartArea;
+      c.save(); c.font = '600 12px Inter, sans-serif'; c.fillStyle = getComputedStyle(cv).color || '#13241F';
+      // Rótulos sem sobreposição: tenta ao lado, acima e abaixo do ponto.
+      var usados = [];
+      var bate = function (r) { return usados.some(function (u) { return r.x < u.x + u.w && r.x + r.w > u.x && r.y < u.y + u.h && r.y + r.h > u.y; }); };
+      meta.data.forEach(function (pt, i) {
+        var t = nomeCurto(D.pontos[i].nome), w = c.measureText(t).width, dir = pt.x + 12 + w > a.right;
+        var xL = dir ? pt.x - 12 - w : pt.x + 12, ops = [0, -15, 15, -30, 30], dy = 0;
+        for (var k = 0; k < ops.length; k++) { if (!bate({ x: xL, y: pt.y - 9 + ops[k], w: w, h: 14 })) { dy = ops[k]; break; } dy = ops[k]; }
+        usados.push({ x: xL, y: pt.y - 9 + dy, w: w, h: 14 });
+        c.textAlign = 'left'; c.fillText(t, xL, pt.y + 4 + dy);
+      });
+      c.restore();
+    } }]
+  }));
+}
+
+// ---------------------------------------------------------------------
+// 10) Qualidade do registro
+// ---------------------------------------------------------------------
+function calcQualidade(eq) {
+  var fimM = ultimoMesQuad(), serie = serieEquipe(eq, fimM, 6);
+  var meses = serie.map(function (p) { return p.mes; });
+  var idx = {}; meses.forEach(function (m, i) { idx[m.getFullYear() + '-' + m.getMonth()] = i; });
+  var div1 = serie.map(function (p) { return p.m1Oficial && p.m1 && p.m1Calculado != null ? (p.m1Calculado - p.m1) / p.m1 * 100 : null; });
+  var div2 = serie.map(function (p) { return p.m2Oficial && p.m2 && p.m2Calculado != null ? (p.m2Calculado - p.m2) / p.m2 * 100 : null; });
+  var f = filtrarAtividadesColetivasPorEquipe(latestRawSheets['Participantes Ativ. Coletiva'], latestRawSheets['Resumo Atividade Coletiva'], [eq]);
+  var rac = f && f.rac ? sheetToRows(f.rac) : [], part = f && f.part ? sheetToRows(f.part) : [];
+  var umProf = meses.map(function () { return { n: 0, t: 0 }; }), semTema = meses.map(function () { return { n: 0, t: 0 }; }), semLista = meses.map(function () { return { n: 0, t: 0 }; });
+  var porResp = {}, qIni = inicioDoQuad(), qFim = fimDoQuad();
+  if (rac.length > 1) {
+    var h = rac[0], iD = colIndex(h, 'data'), iR = colIndex(h, 'responsavel');
+    rac.slice(1).forEach(function (r) {
+      var d = parseBRDate(r[iD]); if (!d) return;
+      var i = idx[d.getFullYear() + '-' + d.getMonth()]; if (i === undefined) return;
+      var c = classificarAcaoM2Atividade(h, r);
+      umProf[i].t++; semTema[i].t++;
+      if (c.classe === 'especifica' && c.motivo === 'umprofissional') umProf[i].n++;
+      if (c.classe === 'especifica' && c.motivo === 'reuniaosemtema') semTema[i].n++;
+      if (d >= qIni && d <= qFim && c.classe === 'especifica' && (c.motivo === 'umprofissional' || c.motivo === 'reuniaosemtema')) {
+        var resp = limparNomeResponsavel(iR >= 0 ? r[iR] : '') || 'Sem responsável';
+        var o = porResp[resp] = porResp[resp] || { umProf: 0, semTema: 0, semLista: 0 };
+        if (c.motivo === 'umprofissional') o.umProf++; else o.semTema++;
+      }
+    });
+  }
+  if (part.length > 1) {
+    var hp = part[0], jD = colIndex(hp, 'data'), jId = colIndex(hp, 'id_atividade'), jN = colIndex(hp, 'participante'), vistas = {};
+    part.slice(1).forEach(function (r) {
+      var d = parseBRDate(r[jD]); if (!d) return;
+      var i = idx[d.getFullYear() + '-' + d.getMonth()]; if (i === undefined) return;
+      var id = jId >= 0 && String(r[jId] || '').trim() ? String(r[jId]).trim() : dia(d).getTime() + '|' + limparNomeResponsavel(r[3]);
+      var semL = jN >= 0 && String(r[jN] || '').trim().indexOf('(sem lista nominal') === 0;
+      if (!vistas[id]) { vistas[id] = true; semLista[i].t++; if (semL) {
+        semLista[i].n++;
+        if (d >= qIni && d <= qFim) { var resp = limparNomeResponsavel(r[3]) || 'Sem responsável'; var o = porResp[resp] = porResp[resp] || { umProf: 0, semTema: 0, semLista: 0 }; o.semLista++; }
+      } }
+    });
+  }
+  var pct = function (a) { return a.map(function (x) { return x.t ? x.n / x.t * 100 : null; }); };
+  var resp = Object.keys(porResp).map(function (k) { var o = porResp[k]; return { resp: k, umProf: o.umProf, semTema: o.semTema, semLista: o.semLista, tot: o.umProf + o.semTema + o.semLista }; }).sort(function (a, b) { return b.tot - a.tot; }).slice(0, 8);
+  return { meses: meses, linhas: [
+    { rot: 'Diferença do M1 calculado pelo painel em relação ao oficial', v: div1, unid: '%', sinal: true },
+    { rot: 'Diferença do M2 calculado pelo painel em relação ao oficial', v: div2, unid: '%', sinal: true },
+    { rot: 'Atividades coletivas registradas com só 1 profissional', v: pct(umProf), unid: '%' },
+    { rot: 'Reuniões sem o tema Discussão de caso/PTS', v: pct(semTema), unid: '%' },
+    { rot: 'Atividades coletivas sem lista nominal de participantes', v: pct(semLista), unid: '%' }
+  ], resp: resp };
+}
+function spark(vals) {
+  var pts = vals.map(function (v, i) { return v == null ? null : { i: i, v: v }; }).filter(Boolean);
+  if (pts.length < 2) return '';
+  var W = 110, H = 30, lo = Math.min.apply(null, pts.map(function (p) { return p.v; }).concat([0])), hi = Math.max.apply(null, pts.map(function (p) { return p.v; }).concat([0.0001]));
+  var x = function (i) { return 4 + i * (W - 8) / (vals.length - 1); }, y = function (v) { return H - 4 - (H - 8) * (v - lo) / ((hi - lo) || 1); };
+  var u = pts[pts.length - 1];
+  return '<svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" aria-hidden="true"><polyline fill="none" stroke="#1C6D53" stroke-width="2" points="' + pts.map(function (p) { return x(p.i) + ',' + y(p.v); }).join(' ') + '"/><circle cx="' + x(u.i) + '" cy="' + y(u.v) + '" r="3" fill="#1C6D53"/></svg>';
+}
+function htmlQualidade() {
+  var eq = eqEscolhida('qualEq'), Q = calcQualidade(eq);
+  var l1 = Q.linhas[2].v, ult = null, pri = null;
+  l1.forEach(function (v) { if (v != null) { if (pri == null) pri = v; ult = v; } });
+  var titulo = ult != null && pri != null ? 'Atividades com só 1 profissional registrado: ' + fmt(pri, 0) + '% → ' + fmt(ult, 0) + '% nos últimos 6 meses' : 'Qualidade do registro de ' + eq.label;
+  var cel = function (v, l) { return v == null ? '<td class="ge-vazio">—</td>' : '<td>' + (l.sinal && v > 0 ? '+' : '') + fmt(v, 1) + l.unid + '</td>'; };
+  return '<h3 class="ge-achado">' + escapeHtml(titulo) + '</h3>' + pillsEquipe('qualEq', 'data-ge-qual-eq')
+    + '<div class="ge-scroll"><table class="data-table ge-tab"><thead><tr><th>Indicador de qualidade</th>' + Q.meses.map(function (m) { return '<th>' + monthShortLabel(m) + '</th>'; }).join('') + '<th>Tendência</th></tr></thead><tbody>'
+    + Q.linhas.map(function (l) { return '<tr><td>' + l.rot + '</td>' + l.v.map(function (v) { return cel(v, l); }).join('') + '<td>' + spark(l.v) + '</td></tr>'; }).join('')
+    + '</tbody></table></div>'
+    + (Q.resp.length ? '<h3 class="ge-achado ge-achado-2">Onde mais se perde no quadrimestre</h3><div class="ge-scroll"><table class="data-table ge-tab"><thead><tr><th>Responsável</th><th>Só 1 profissional</th><th>Reunião sem tema PTS</th><th>Sem lista nominal</th><th>Total</th></tr></thead><tbody>'
+      + Q.resp.map(function (r) { return '<tr><td>' + escapeHtml(r.resp) + '</td><td>' + r.umProf + '</td><td>' + r.semTema + '</td><td>' + r.semLista + '</td><td><b>' + r.tot + '</b></td></tr>'; }).join('') + '</tbody></table></div>' : '')
+    + '<p class="ge-nota">Diferença calculado × oficial: só nos meses com resultado oficial carregado; quanto mais perto de zero, mais o painel reproduz o Ministério. "Só 1 profissional" e "reunião sem tema PTS" contam como ações específicas no M2 e são as mais fáceis de evitar no registro. Sem lista nominal, os participantes não entram no M1. '
+    + 'A extração atual não traz CPF/CNS dos cidadãos, então o percentual de registros sem identificação não pode ser medido aqui.</p>';
+}
+
 // ---------------------------------------------------------------------
 // Montagem da aba
 // ---------------------------------------------------------------------
-var HTML = { coorte: htmlCoorte, cascata: htmlCascata, controle: htmlControle, conversao: htmlConversao, comparacao: htmlComparacao };
-var DESENHO = { cascata: desenharCascata, controle: desenharControle, comparacao: carregarProfissionais };
+var HTML = { pontos: htmlPontos, coorte: htmlCoorte, cascata: htmlCascata, controle: htmlControle, conversao: htmlConversao, comparacao: htmlComparacao, rede: htmlRede, faltas: htmlFaltas, quadrante: htmlQuadrante, qualidade: htmlQualidade };
+var DESENHO = { cascata: desenharCascata, controle: desenharControle, comparacao: carregarProfissionais, quadrante: carregarQuadrante };
 
 function montar() {
   var raiz = el('geRaiz');
@@ -513,13 +964,13 @@ function montar() {
     + '<div class="ge-filtros"><div class="list-month-filter"><label class="list-month-filter-label">Quadrimestre</label><div class="ms-wrap" id="geQuadMs"></div></div>'
     + '<div class="list-month-filter"><label class="list-month-filter-label">Equipe</label><div class="ms-wrap" id="geEqMs"></div></div></div>'
     + '<nav class="ge-nav" aria-label="Módulos">' + MODULOS.map(function (m) { return '<button type="button" class="ge-nav-b" data-ge-mod="' + m.id + '" aria-pressed="' + (m.id === st.modulo) + '">' + m.nome + '</button>'; }).join('')
-    + EM_BREVE.map(function (n) { return '<span class="ge-nav-b ge-breve" title="Próxima etapa">' + n + '</span>'; }).join('') + '</nav></div>'
+    + '</nav></div>'
     + '<div class="card ge-card" id="geCorpo"></div>';
   var hojeD = new Date(), qAt = Math.floor(hojeD.getMonth() / 4);
   st.quad = hojeD.getFullYear() + '-' + qAt;
   st.equipes = EQUIPES.slice();
   var qms = createMultiSelect(el('geQuadMs'), { placeholder: 'Selecione', multi: false, search: false,
-    onChange: function (k) { st.quad = k[0] || st.quad; st.cascataIni = st.cascataFim = null; renderizar(); } });
+    onChange: function (k) { st.quad = k[0] || st.quad; st.cascataIni = st.cascataFim = null; st.pontosDesm = {}; renderizar(); } });
   qms.setOptions(opcoesQuad()); qms.setSelected([st.quad]);
   var ems = createMultiSelect(el('geEqMs'), { placeholder: 'Todas', multi: true, search: false,
     onChange: function (k) { st.equipes = k.length ? EQUIPES.filter(function (e) { return k.indexOf(e.key) >= 0; }) : EQUIPES.slice(); st.coorteProf = ''; renderizar(); } });
@@ -561,15 +1012,25 @@ function iniciar() {
     if ((b = t.closest('[data-ge-casc-ind]'))) { st.cascataInd = b.getAttribute('data-ge-casc-ind'); renderizar(); return; }
     if ((b = t.closest('[data-ge-cep]'))) { st.controleMetrica = b.getAttribute('data-ge-cep'); renderizar(); return; }
     if ((b = t.closest('[data-ge-comp]'))) { st.comparacaoModo = b.getAttribute('data-ge-comp'); renderizar(); return; }
+    if ((b = t.closest('[data-ge-pontos-eq]'))) { st.pontosEq = b.getAttribute('data-ge-pontos-eq'); st.pontosDesm = {}; renderizar(); return; }
+    if ((b = t.closest('[data-ge-qual-eq]'))) { st.qualEq = b.getAttribute('data-ge-qual-eq'); renderizar(); return; }
+    if ((b = t.closest('[data-ge-carregar-agenda]'))) { if (window.__emultiAgendaCarregar) window.__emultiAgendaCarregar(); b.disabled = true; b.textContent = 'Carregando…'; return; }
   });
   document.addEventListener('change', function (ev) {
     var id = ev.target && ev.target.id;
     if (id === 'geCascIni') { st.cascataIni = +ev.target.value; renderizar(); }
     if (id === 'geCascFim') { st.cascataFim = +ev.target.value; renderizar(); }
+    var ac = ev.target && ev.target.getAttribute && ev.target.getAttribute('data-ge-acao');
+    if (ac) { if (ev.target.checked) delete st.pontosDesm[ac]; else st.pontosDesm[ac] = true; renderizar(); var cb = document.querySelector('[data-ge-acao="' + ac.replace(/"/g, '\\"') + '"]'); if (cb) cb.focus(); }
   });
   window.addEventListener('resize', function () { st.charts.forEach(function (c) { try { c.resize(); } catch (e) { /* ignore */ } }); });
+  // Quando os agendamentos terminam de carregar, atualiza os módulos que dependem deles.
+  window.addEventListener('emulti:agenda-dados', function () {
+    var painel = el('tabGestao');
+    if (st.montado && painel && painel.classList.contains('active') && (st.modulo === 'faltas' || st.modulo === 'pontos')) renderizar();
+  });
 }
 iniciar();
 
 // Para testes
-export { calcCoorte, decompor, calcControle, calcConversao, calcComparacao, st as estadoGestao, renderizar as renderizarGestao, ehGestor };
+export { calcCoorte, decompor, calcControle, calcConversao, calcComparacao, calcPontos, calcRede, calcFaltas, calcQualidade, st as estadoGestao, renderizar as renderizarGestao, ehGestor };

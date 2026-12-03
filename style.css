@@ -1774,4 +1774,29 @@ h1,h2,h3,.serif{font-optical-sizing:auto;}
 #tabGestao .ge-pill-bom{background:#6B8F71;}
 #tabGestao .ge-pill-suficiente{background:#C68A3D;}
 #tabGestao .ge-pill-regular{background:#B5474B;}
+#tabGestao .ge-meter{margin:6px 0 14px;}
+#tabGestao .ge-meter-lab{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;font-size:13.5px;margin-bottom:6px;}
+#tabGestao .ge-meter-lab span:last-child{color:var(--ink-soft);font-size:12.5px;}
+#tabGestao .ge-track{position:relative;height:12px;border-radius:6px;background:linear-gradient(90deg,#B5474B 0 var(--a),#C68A3D var(--a) var(--b),#6B8F71 var(--b) var(--c),#2F6F5E var(--c) 100%);}
+#tabGestao .ge-mk{position:absolute;top:-5px;width:4px;height:22px;border-radius:2px;background:var(--ink);transform:translateX(-2px);transition:left .35s;}
+#tabGestao .ge-mk-base{background:var(--ink-soft);opacity:.55;}
+#tabGestao .ge-tab-acoes td:nth-child(2){text-align:left;}
+#tabGestao .ge-tab-acoes tr.ge-off td{opacity:.45;}
+#tabGestao .ge-tab-acoes tr.ge-meta td{background:rgba(198,138,61,.07);font-style:italic;}
+#tabGestao .ge-tab-acoes input[type=checkbox]{width:18px;height:18px;accent-color:#1C6D53;cursor:pointer;}
+#tabGestao .ge-tag{font-size:11.5px;font-weight:700;border-radius:6px;padding:2px 7px;}
+#tabGestao .ge-tag-M1{background:rgba(28,109,83,.14);color:#1C6D53;}
+#tabGestao .ge-tag-M2{background:rgba(198,138,61,.2);color:#8A5A12;}
+#tabGestao .ge-rede td,#tabGestao .ge-rede th{min-width:46px;}
+#tabGestao .ge-rede tr.ge-isolado td{background:rgba(181,71,75,.07);}
+#tabGestao .ge-zonas{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin-top:12px;}
+#tabGestao .ge-zona{border-left:4px solid;border-radius:8px;background:rgba(28,109,83,.04);padding:8px 12px;font-size:13px;}
+#tabGestao .ge-zona b{display:block;font-size:13.5px;}
+#tabGestao .ge-zona span{display:block;color:var(--ink-soft);}
+#tabGestao .ge-zona small{display:block;margin-top:2px;}
+@media(prefers-reduced-motion:reduce){#tabGestao .ge-mk{transition:none;}}
 
+#tabGestao .ge-tab-acoes td{white-space:normal;vertical-align:middle;}
+#tabGestao .ge-tab-acoes td:nth-child(2){min-width:280px;line-height:1.4;}
+#tabGestao .ge-tab-acoes td:nth-child(4){min-width:110px;}
+#tabGestao .ge-tab td:first-child{white-space:normal;min-width:180px;}
