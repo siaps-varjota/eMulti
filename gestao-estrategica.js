@@ -427,10 +427,11 @@ function calcDiario(eqs, prof) {
           var r = calcularIndicadoresDoPeriodo(mini, { inicio: new Date(y, m, dd), fim: new Date(y, m, dd, 23, 59, 59, 999) });
           res[k] = { num1: r.data.numeradorM1 || 0, at: r.data.atendimentosIndividuais || 0, part: r.data.participacoesColetivas || 0,
             pessoas: (r.pessoasAtendidas.rows || []).map(function (p) { return String(p[0]).toUpperCase(); }),
+            cont: (r.pessoasAtendidas.rows || []).reduce(function (o, p) { o[String(p[0]).toUpperCase()] = +p[3] || 0; return o; }, {}),
             num2: r.data.numeradorM2 || 0, den2: r.data.denominadorM2 || 0 };
         });
       } finally { console.warn = warn; }
-      var vazio = { num1: 0, at: 0, part: 0, pessoas: [], num2: 0, den2: 0 };
+      var vazio = { num1: 0, at: 0, part: 0, pessoas: [], cont: {}, num2: 0, den2: 0 };
       var dias = [];
       for (var d = dia(ini); d <= fim; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)) {
         var x = res[chaveDia(d)] || vazio, fds = d.getDay() === 0 || d.getDay() === 6;
@@ -439,10 +440,15 @@ function calcDiario(eqs, prof) {
         var n1 = 0, pes = {}, n2 = 0, d2 = 0;
         Object.keys(res).forEach(function (k) {
           k = +k; if (k < jIni || k > jFim) return;
-          var y = res[k]; n1 += y.num1; n2 += y.num2; d2 += y.den2; y.pessoas.forEach(function (p) { pes[p] = 1; });
+          var y = res[k]; n1 += y.num1; n2 += y.num2; d2 += y.den2;
+          y.pessoas.forEach(function (p) { pes[p] = (pes[p] || 0) + (y.cont[p] || 0); });
         });
         var den1j = Object.keys(pes).length;
-        dias.push({ d: d, num1: x.num1, den1: x.pessoas.length, at: x.at, part: x.part, m1: x.pessoas.length ? x.num1 / x.pessoas.length : null,
+        // Pessoas atendidas NO dia: quantos atendimentos cada uma soma na janela de 4 meses até o dia
+        var somaJ = 0, retorno = 0;
+        x.pessoas.forEach(function (p) { somaJ += pes[p] || 0; if ((pes[p] || 0) > (x.cont[p] || 0)) retorno++; });
+        dias.push({ d: d, num1: x.num1, den1: x.pessoas.length, at: x.at, part: x.part,
+          m1: x.pessoas.length ? somaJ / x.pessoas.length : null, somaJ: somaJ, retorno: retorno,
           num2: x.num2, den2: x.den2, m2: x.den2 ? x.num2 / x.den2 * 100 : null,
           num1j: n1, den1j: den1j, m1j: den1j ? n1 / den1j : null, num2j: n2, den2j: d2, m2j: d2 ? n2 / d2 * 100 : null });
       }
@@ -464,19 +470,21 @@ function htmlDiario() {
   else {
     var fx = ult ? (M1 ? classificarM1(ult.m1j) : classificarM2(ult.m2j)) : '—';
     titulo = quem + ': ' + st.cepDiaInd + ' na janela de 4 meses até ' + brData(ult.d) + ' = ' + fmt(ult[chave + 'j'], dec) + un + ' (' + fx + ')'
-      + (M1 ? '; nos dias com atendimento, ' + fmt(med, 2) + ' atendimento por pessoa, em média'
+      + (M1 ? '; taxa média de retorno por dia: ' + fmt(med, 2) + ' atendimentos na janela por pessoa atendida no dia'
             : '; em média, ' + fmt(med, 1) + '% das ações de cada dia foram compartilhadas');
   }
   return '<h3 class="ge-achado ge-achado-2">' + escapeHtml(titulo) + '</h3>'
-    + '<div class="ge-chips"><button type="button" class="ge-chip" data-ge-cep-dia="M1" aria-pressed="' + M1 + '">M1 diário: atendimentos por pessoa</button>'
+    + '<div class="ge-chips"><button type="button" class="ge-chip" data-ge-cep-dia="M1" aria-pressed="' + M1 + '">M1 diário: taxa média de retorno</button>'
     + '<button type="button" class="ge-chip" data-ge-cep-dia="M2" aria-pressed="' + !M1 + '">M2 diário: % de ações compartilhadas</button></div>'
-    + '<div class="ge-kpis"><div><span>Média diária</span><b>' + (med == null ? '—' : fmt(med, dec) + un) + '</b></div>'
+    + '<div class="ge-kpis"><div><span>' + (M1 ? 'Taxa média de retorno' : 'Média diária') + '</span><b>' + (med == null ? '—' : fmt(med, dec) + un) + '</b></div>'
     + '<div><span>Melhor dia</span><b>' + (melhor ? fmt(melhor[chave], dec) + un + ' <small style="font-size:13px;font-weight:500">(' + brData(melhor.d) + ')</small>' : '—') + '</b></div>'
     + '<div><span>Dias com registro</span><b>' + com.length + '</b></div>'
-    + '<div><span>' + (M1 ? 'Atendimentos ÷ pessoas' : 'Compartilhadas ÷ ações') + ' no quadrimestre</span><b>' + fmtInt(com.reduce(function (a, x) { return a + (M1 ? x.num1 : x.num2); }, 0)) + ' ÷ ' + fmtInt(com.reduce(function (a, x) { return a + (M1 ? x.den1 : x.den2); }, 0)) + '</b></div></div>'
+    + (M1
+      ? '<div><span>Pessoas do dia que eram retorno</span><b>' + (com.length ? fmt(com.reduce(function (a, x) { return a + x.retorno; }, 0) / Math.max(1, com.reduce(function (a, x) { return a + x.den1; }, 0)) * 100, 0) + '%' : '—') + '</b></div></div>'
+      : '<div><span>Compartilhadas ÷ ações no quadrimestre</span><b>' + fmtInt(com.reduce(function (a, x) { return a + x.num2; }, 0)) + ' ÷ ' + fmtInt(com.reduce(function (a, x) { return a + x.den2; }, 0)) + '</b></div></div>')
     + '<div class="ge-fig" style="height:320px"><canvas id="geDiaChart"></canvas></div>'
     + '<p class="ge-nota">' + (M1
-      ? 'Barras: M1 do dia = atendimentos individuais + participações em coletivas do dia ÷ pessoas distintas atendidas no dia (fica perto de 1, porque raramente a mesma pessoa tem 2 ações no mesmo dia). Linha: M1 na janela móvel de 4 meses terminada no dia, que é o que pesa na nota: sobe quando as pessoas voltam. '
+      ? 'Barras: taxa de retorno do dia = para as pessoas atendidas no dia, a média de atendimentos (individuais + participações em coletivas) que cada uma soma na janela de 4 meses terminada no dia, contando o próprio dia. Perto de 1 = o dia foi de gente nova; acima de 2 = o dia foi de retornos. "Pessoas do dia que eram retorno" = quem já tinha outro atendimento na janela antes daquele dia. Linha: M1 na janela móvel de 4 meses terminada no dia (todas as pessoas da janela), que é o que pesa na nota. As barras tendem a ficar acima da linha, porque quem volta muito aparece em mais dias. '
       : 'Barras: M2 do dia = ações compartilhadas do dia ÷ todas as ações da eMulti no dia (atendimentos individuais, atividades coletivas e reuniões). Linha: M2 na janela móvel de 4 meses terminada no dia. ')
     + 'Linhas tracejadas: limites das faixas Suficiente, Bom e Ótimo. Valores calculados pela planilha, sem a aba TOTAL RELATÓRIO AC (total mensal que não se distribui por dia nem por profissional), então podem diferir do oficial. Fins de semana sem registro ficam de fora.</p>';
 }
@@ -488,7 +496,7 @@ function desenharDiario() {
   var r2 = function (v) { return v == null ? null : +v.toFixed(dec + 1); };
   var faixas = M1 ? [['Suficiente', 1, '#C68A3D'], ['Bom', 2, '#5A9A7E'], ['Ótimo', 3, '#1C6D53']] : [['Suficiente', 1, '#C68A3D'], ['Bom', 2.5, '#5A9A7E'], ['Ótimo', 5, '#1C6D53']];
   var ds = [
-    { type: 'bar', label: st.cepDiaInd + ' do dia', data: dias.map(function (x) { return r2(x[chave]); }), backgroundColor: 'rgba(28,109,83,.35)', borderRadius: 3, order: 3 },
+    { type: 'bar', label: M1 ? 'Taxa de retorno do dia' : 'M2 do dia', data: dias.map(function (x) { return r2(x[chave]); }), backgroundColor: 'rgba(28,109,83,.35)', borderRadius: 3, order: 3 },
     { type: 'line', label: st.cepDiaInd + ' na janela de 4 meses', data: dias.map(function (x) { return r2(x[chave + 'j']); }), borderColor: '#13241F', borderWidth: 2, pointRadius: 0, tension: 0.2, order: 1 }
   ].concat(faixas.map(function (f) {
     return { type: 'line', label: f[0] + ' (> ' + fmt(f[1], M1 ? 0 : 1) + un + ')', data: dias.map(function () { return f[1]; }), borderColor: f[2], borderDash: [6, 5], borderWidth: 1.2, pointRadius: 0, order: 2 };
@@ -502,10 +510,10 @@ function desenharDiario() {
         label: function (it) {
           var x = dias[it.dataIndex], j = it.datasetIndex === 1;
           var v = j ? x[chave + 'j'] : x[chave];
-          if (v == null) return (j ? 'Janela' : 'Dia') + ': sem registro';
-          var det = M1 ? (j ? fmtInt(x.num1j) + ' ações ÷ ' + fmtInt(x.den1j) + ' pessoas' : fmtInt(x.at) + ' individuais + ' + fmtInt(x.part) + ' coletivas ÷ ' + fmtInt(x.den1) + ' pessoas')
+          if (v == null) return (j ? 'Janela' : M1 ? 'Retorno do dia' : 'Dia') + ': sem registro';
+          var det = M1 ? (j ? fmtInt(x.num1j) + ' ações ÷ ' + fmtInt(x.den1j) + ' pessoas' : fmtInt(x.somaJ) + ' atendimentos na janela ÷ ' + fmtInt(x.den1) + ' pessoas do dia; ' + fmtInt(x.retorno) + ' já atendidas antes')
                        : (j ? fmtInt(x.num2j) + ' compartilhadas ÷ ' + fmtInt(x.den2j) + ' ações' : fmtInt(x.num2) + ' compartilhadas ÷ ' + fmtInt(x.den2) + ' ações');
-          return (j ? 'Janela 4 meses: ' : 'Dia: ') + fmt(v, dec) + un + ' (' + det + ')';
+          return (j ? 'M1 na janela 4 meses: ' : M1 ? 'Taxa de retorno do dia: ' : 'Dia: ') + fmt(v, dec) + un + ' (' + det + ')';
         } } } },
       scales: { x: { ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 12 } }, y: { beginAtZero: true, ticks: { callback: function (v) { return fmt(v, M1 ? 1 : 0) + un; } } } } }
   }));
