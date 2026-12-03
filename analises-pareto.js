@@ -26,7 +26,7 @@ import {
 var URL_IA = 'https://saude-bucal-varjota.vercel.app/api/sugerir-acoes';
 
 var estado = { quads: [], equipes: [], indicador: 'todos', profissional: '', profMs: null, cache: { wb: null, mapa: {} }, chart: null, resultados: [], montado: false, analise: null,
-  profFiltroEq: '', profGrupos: null }; // profFiltroEq: pill de eMulti escolhida no card "Nota obtida por profissional" ('' = todas)
+  profFiltroEq: '', profGrupos: null, paretoProfAberto: false, chartsProf: [] }; // profFiltroEq: pill de eMulti escolhida no card "Nota obtida por profissional" ('' = todas)
 
 function el(id) { return document.getElementById(id); }
 
@@ -153,7 +153,9 @@ function resultadoEquipeQuad(eq, ano, q) {
     var classeM2 = m2 != null ? classificarM2(m2) : '—';
     var p1 = PONTOS_CLASSE[classeM1], p2 = PONTOS_CLASSE[classeM2];
     var nota = (p1 !== undefined && p2 !== undefined) ? p1 * PESOS.M1 + p2 * PESOS.M2 : null;
+    var ult = serie[serie.length - 1] || {}; // janela de 4 meses do último mês = janela de referência do quadrimestre
     return {
+      numM1: ult.numeradorM1, atendInd: ult.atendimentosIndividuais, partCol: ult.participacoesColetivas, numM2: ult.numeradorM2,
       equipe: eq.label + (estado.profissional ? ' — ' + estado.profissional : ''), equipeKey: eq.key, periodo: rotuloQuad(ano, q), ano: ano, q: q,
       m1: m1, m2: m2, classeM1: classeM1, classeM2: classeM2, nota: nota, desempenho: classificarDesempenho(nota),
       meses: serie.map(function (p) { return { mes: monthShortLabel(p.mes), m1: p.m1, m2: p.m2 }; })
@@ -306,6 +308,7 @@ function preencherProfissionais(resultados) {
     } else {
       estado.profGrupos = grupos;
       box.innerHTML = tabelaProfissionais(grupos);
+      desenharParetoProf();
     }
   }
   box.innerHTML = '<p class="ap-vazio">Calculando profissionais…</p>';
@@ -562,9 +565,12 @@ function desenhar(resultados) {
 
   corpo.innerHTML =
       '<div class="card ap-card">' + kpis + '</div>'
-    + '<div class="card ap-card"><h4 class="ap-h4">Pareto dos pontos perdidos</h4>'
+    + '<div class="card ap-card"><div class="ap-topo"><h4 class="ap-h4">Pareto dos pontos perdidos</h4>'
+    +     '<button type="button" class="ap-toggle-btn' + (estado.paretoProfAberto ? ' ap-toggle-ativo' : '') + '" id="apParetoProfBtn" aria-expanded="' + estado.paretoProfAberto + '" aria-controls="apParetoProf">'
+    +       ICONE_PARETO + '<span>' + (estado.paretoProfAberto ? 'Ocultar Pareto dos profissionais' : 'Pareto dos profissionais') + '</span></button></div>'
     +   '<p class="ap-sub">Barras: pontos perdidos. Linha: perda acumulada (%). Linha tracejada: 80%.</p>'
-    +   '<div class="ap-chart-box"><canvas id="apChart"></canvas></div></div>'
+    +   '<div class="ap-chart-box"><canvas id="apChart"></canvas></div>'
+    +   '<div id="apParetoProf" class="ap-prof-pareto"' + (estado.paretoProfAberto ? '' : ' hidden') + '></div></div>'
     + '<div class="card ap-card"><h4 class="ap-h4">Prioridades pelo Pareto 80/20</h4>'
     +   '<div class="ap-scroll"><table class="data-table ap-tabela"><thead><tr><th>#</th><th>Item</th><th>Pontos possíveis</th><th>Obtidos</th><th>Perdidos</th><th>% da perda</th><th>% acumulado</th><th>Foco</th></tr></thead><tbody>' + linhasPareto + '</tbody></table></div></div>'
     + '<div class="card ap-card"><h4 class="ap-h4">Resultado por equipe e quadrimestre</h4>'
@@ -579,8 +585,121 @@ function desenhar(resultados) {
     + '<div class="card ap-card" id="apPrioridades"></div>';
 
   desenharGrafico(pareto);
+  desenharParetoProf();
   preencherProfissionais(resultados);
   desenharPrioridades();
+}
+
+// ---------- Pareto dos profissionais (botão no card "Pareto dos pontos perdidos") ----------
+// Contribuição de cada profissional para o numerador do indicador na janela de referência do
+// quadrimestre (4 meses até o último mês): M1 = atendimentos individuais + participações coletivas;
+// M2 = ações compartilhadas. Segue a eMulti escolhida nas pills da tabela "Nota obtida por profissional".
+var ICONE_PARETO = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><rect x="6" y="9" width="3" height="9"/><rect x="11" y="12" width="3" height="6"/><rect x="16" y="15" width="3" height="3"/><path d="M6 6l5 2 5 2 4 1"/></svg>';
+
+function destruirGraficosProf() {
+  (estado.chartsProf || []).forEach(function (c) { try { c.destroy(); } catch (e) { /* ignore */ } });
+  estado.chartsProf = [];
+}
+function nomeCurto(nome) {
+  var p = String(nome).trim().split(/\s+/);
+  return p.length > 1 ? p[0] + ' ' + p[p.length - 1] : p[0];
+}
+function dadosParetoProf(ind) {
+  var por = {};
+  gruposVisiveis(estado.profGrupos || []).forEach(function (g) {
+    g.linhas.forEach(function (l) {
+      if (!l.r) return;
+      var v = ind === 'M1' ? l.r.numM1 : l.r.numM2;
+      if (!(v > 0)) return;
+      var k = chaveProf(l.nome);
+      var o = por[k] = por[k] || { nome: l.nome, valor: 0, fora: true, at: 0, part: 0 };
+      o.valor += v;
+      if (!l.fora) o.fora = false; // de fora só se for de fora em todos os blocos em que aparece
+      if (ind === 'M1') { o.at += l.r.atendInd || 0; o.part += l.r.partCol || 0; }
+    });
+  });
+  var itens = Object.keys(por).map(function (k) { return por[k]; })
+    .sort(function (a, b) { return b.valor - a.valor || a.nome.localeCompare(b.nome, 'pt-BR'); });
+  var total = itens.reduce(function (s, i) { return s + i.valor; }, 0), acum = 0, chave = 0;
+  itens.forEach(function (i) {
+    i.pct = total ? i.valor / total * 100 : 0;
+    i.chave = acum < 80; // entra no grupo que soma até 80% (inclui quem cruza a marca)
+    if (i.chave) chave++;
+    acum += i.pct;
+    i.acumulado = Math.min(acum, 100);
+  });
+  return { itens: itens, total: total, chave: chave };
+}
+
+function desenharParetoProf() {
+  destruirGraficosProf();
+  var box = el('apParetoProf');
+  if (!box || !estado.paretoProfAberto) return;
+  if (!estado.profGrupos) { box.innerHTML = '<p class="ap-vazio">Calculando profissionais…</p>'; return; }
+  var cfg = [
+    { ind: 'M1', titulo: 'M1 — atendimentos individuais + participações coletivas', unidade: 'atendimentos' },
+    { ind: 'M2', titulo: 'M2 — ações compartilhadas', unidade: 'ações compartilhadas' }
+  ];
+  var dados = cfg.map(function (c) { return dadosParetoProf(c.ind); });
+  var eqSel = estado.profFiltroEq ? EQUIPES.filter(function (e) { return e.key === estado.profFiltroEq; })[0] : null;
+  box.innerHTML = '<div class="ap-prof-head"><h5 class="ap-h5">Pareto dos profissionais' + (eqSel ? ' — ' + escapeHtml(eqSel.label) : '') + '</h5>'
+    + '<p class="ap-sub">Quanto cada profissional contribui para o numerador do indicador na janela de referência do quadrimestre (4 meses). Em verde-escuro, quem soma até 80% da produção. '
+    + 'Para trocar a eMulti, use as pills da tabela "Nota obtida por profissional".</p></div>'
+    + cfg.map(function (c, n) {
+      var d = dados[n];
+      var resumo = d.itens.length
+        ? fmtNum(d.total, 0) + ' ' + c.unidade + ' somados · <b>' + d.chave + ' de ' + d.itens.length + '</b> profissionais respondem por 80%'
+        : 'Sem ' + c.unidade + ' registrados pelos profissionais no período.';
+      var alt = Math.max(300, Math.min(440, 220 + d.itens.length * 8));
+      return '<div class="ap-prof-graf"><h6 class="ap-h6">' + escapeHtml(c.titulo) + '</h6><p class="ap-mini">' + resumo + '</p>'
+        + (d.itens.length ? '<div class="ap-chart-box" style="height:' + alt + 'px"><canvas id="apChartProf' + c.ind + '"></canvas></div>' : '') + '</div>';
+    }).join('')
+    + '<p class="ap-sub">* Profissional que não é da eMulti do bloco (entra por atividade coletiva compartilhada). Uma ação compartilhada conta para cada profissional que participou dela, por isso o total somado dos profissionais é maior que o numerador da equipe.</p>';
+
+  if (typeof Chart === 'undefined') return;
+  cfg.forEach(function (c, n) {
+    var d = dados[n], canvas = el('apChartProf' + c.ind);
+    if (!canvas || !d.itens.length) return;
+    estado.chartsProf.push(new Chart(canvas.getContext('2d'), {
+      type: 'bar',
+      data: {
+        labels: d.itens.map(function (i) { return nomeCurto(i.nome) + (i.fora ? ' *' : ''); }),
+        datasets: [
+          { type: 'bar', label: '% do total', data: d.itens.map(function (i) { return +i.pct.toFixed(1); }), yAxisID: 'y',
+            backgroundColor: d.itens.map(function (i) { return i.chave ? '#1C6D53' : '#A9C2B5'; }), borderRadius: 6, order: 2 },
+          { type: 'line', label: '% acumulado', data: d.itens.map(function (i) { return +i.acumulado.toFixed(1); }), yAxisID: 'y1',
+            borderColor: '#153F35', backgroundColor: '#153F35', tension: 0.15, pointRadius: 3, order: 1 },
+          { type: 'line', label: '80%', data: d.itens.map(function () { return 80; }), yAxisID: 'y1',
+            borderColor: '#C68A3D', borderDash: [6, 6], pointRadius: 0, borderWidth: 1.5, order: 0 }
+        ]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: {
+          legend: { position: 'bottom', labels: { sort: function (a, b) { return a.datasetIndex - b.datasetIndex; } } },
+          tooltip: {
+            callbacks: {
+              title: function (it) { var i = d.itens[it[0].dataIndex]; return i.nome + (i.fora ? ' (de fora da eMulti)' : ''); },
+              label: function (it) {
+                var i = d.itens[it.dataIndex];
+                if (it.datasetIndex === 0) {
+                  var det = c.ind === 'M1' ? ' (' + fmtNum(i.at, 0) + ' individuais + ' + fmtNum(i.part, 0) + ' coletivos)' : '';
+                  return fmtNum(i.pct, 1) + '% do total — ' + fmtNum(i.valor, 0) + ' ' + c.unidade + det;
+                }
+                if (it.datasetIndex === 1) return 'Acumulado: ' + fmtNum(i.acumulado, 1) + '%';
+                return '80%';
+              }
+            }
+          }
+        },
+        scales: {
+          x: { ticks: { autoSkip: false, maxRotation: 50, minRotation: d.itens.length > 8 ? 35 : 0 } },
+          y: { beginAtZero: true, title: { display: true, text: '% do total' }, ticks: { callback: function (v) { return v + '%'; } } },
+          y1: { position: 'right', min: 0, max: 100, grid: { drawOnChartArea: false }, title: { display: true, text: '% acumulado' }, ticks: { callback: function (v) { return v + '%'; } } }
+        }
+      }
+    }));
+  });
 }
 
 // ---------- gráfico ----------
@@ -844,6 +963,20 @@ function iniciar() {
       estado.profFiltroEq = chip.getAttribute('data-ap-prof-eq') || '';
       var box = el('apProfCorpo');
       if (box && estado.profGrupos) box.innerHTML = tabelaProfissionais(estado.profGrupos);
+      desenharParetoProf();
+      return;
+    }
+    var bp = t.closest('#apParetoProfBtn');
+    if (bp) {
+      estado.paretoProfAberto = !estado.paretoProfAberto;
+      bp.setAttribute('aria-expanded', String(estado.paretoProfAberto));
+      bp.classList.toggle('ap-toggle-ativo', estado.paretoProfAberto);
+      var sp = bp.querySelector('span');
+      if (sp) sp.textContent = estado.paretoProfAberto ? 'Ocultar Pareto dos profissionais' : 'Pareto dos profissionais';
+      var painel = el('apParetoProf');
+      if (painel) painel.hidden = !estado.paretoProfAberto;
+      desenharParetoProf();
+      if (estado.paretoProfAberto && painel && painel.scrollIntoView) painel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       return;
     }
     if (t.closest('#apProfPdf')) gerarPdfProfissionais();
@@ -851,6 +984,9 @@ function iniciar() {
   document.querySelectorAll('.tab[data-tab="pareto"]').forEach(function (btn) {
     btn.addEventListener('click', function () { setTimeout(ativar, 0); });
   });
-  window.addEventListener('resize', function () { if (estado.chart) { try { estado.chart.resize(); } catch (e) { /* ignore */ } } });
+  window.addEventListener('resize', function () {
+    if (estado.chart) { try { estado.chart.resize(); } catch (e) { /* ignore */ } }
+    (estado.chartsProf || []).forEach(function (c) { try { c.resize(); } catch (e) { /* ignore */ } });
+  });
 }
 iniciar();
