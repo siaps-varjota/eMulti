@@ -12,7 +12,8 @@ import {
   classificarDesempenho, createMultiSelect, escapeHtml, filtrarLinhasPorEquipe,
   filtrarAtividadesColetivasPorEquipe, suffixedName, monthShortLabel,
   sheetToRows, colIndex, colRespParticipantes, normalizeText, normalizarNomeProf, nomeEhDaEmulti,
-  criarLigacaoAtividades, criarFiltroResponsavelEmulti
+  criarLigacaoAtividades, criarFiltroResponsavelEmulti, parseBRDate, nomeEhDaEmultiDasEquipes,
+  equipesDaEmultiDoProfissional
 } from './nucleo.js';
 import { profissionalColIndex } from './listas.js';
 import { latestRawSheets, latestWb } from './app.js';
@@ -24,7 +25,8 @@ import {
 // Vazio = só regras fixas. Também pode ser definido em window.EMULTI_IA_URL.
 var URL_IA = 'https://saude-bucal-varjota.vercel.app/api/sugerir-acoes';
 
-var estado = { quads: [], equipes: [], indicador: 'todos', profissional: '', profMs: null, cache: { wb: null, mapa: {} }, chart: null, resultados: [], montado: false, analise: null };
+var estado = { quads: [], equipes: [], indicador: 'todos', profissional: '', profMs: null, cache: { wb: null, mapa: {} }, chart: null, resultados: [], montado: false, analise: null,
+  profFiltroEq: '', profGrupos: null }; // profFiltroEq: pill de eMulti escolhida no card "Nota obtida por profissional" ('' = todas)
 
 function el(id) { return document.getElementById(id); }
 
@@ -278,11 +280,12 @@ function preencherProfissionais(resultados) {
   resultados.forEach(function (r) {
     var eq = estado.equipes.filter(function (e) { return e.key === r.equipeKey; })[0];
     if (!eq) return;
-    var g = { titulo: eq.label + ' — ' + r.periodo, linhas: [] };
+    var g = { titulo: eq.label + ' — ' + r.periodo, eqKey: eq.key, eqLabel: eq.label, linhas: [] };
     grupos.push(g);
     listarProfissionais([eq]).forEach(function (nome) { jobs.push({ g: g, eq: eq, ano: r.ano, q: r.q, nome: nome }); });
   });
-  if (!jobs.length) { box.innerHTML = '<p class="ap-vazio">Nenhum profissional da eMulti encontrado nas equipes escolhidas.</p>'; return; }
+  estado.profGrupos = null;
+  if (!jobs.length) { estado.profGrupos = []; box.innerHTML = '<p class="ap-vazio">Nenhum profissional da eMulti encontrado nas equipes escolhidas.</p>'; return; }
 
   var i = 0;
   function passo() {
@@ -291,12 +294,17 @@ function preencherProfissionais(resultados) {
     for (; i < fim; i++) {
       var j = jobs[i], r;
       try { r = resultadoDoProfissional(j.eq, j.ano, j.q, j.nome); } catch (e) { console.warn('[analises] profissional', j.nome, e); r = null; }
-      j.g.linhas.push({ nome: j.nome, r: r });
+      // Fora desta eMulti = não está cadastrado (aba PROFISSIONAIS) na equipe do bloco; entra na
+      // lista por atividade coletiva compartilhada. Para esses, mostra o volume de coletivas.
+      var fora = !nomeEhDaEmultiDasEquipes(j.nome, [j.eq]), cont = null;
+      if (fora) { try { cont = contarColetivasDoProf(j.eq, j.ano, j.q, j.nome); } catch (e) { console.warn('[analises] coletivas', j.nome, e); } }
+      j.g.linhas.push({ nome: j.nome, r: r, fora: fora, cont: cont, origem: fora ? equipesDaEmultiDoProfissional(j.nome) : [] });
     }
     if (i < jobs.length) {
       box.innerHTML = '<p class="ap-vazio">Calculando profissionais… ' + i + ' de ' + jobs.length + '</p>';
       setTimeout(passo, 0);
     } else {
+      estado.profGrupos = grupos;
       box.innerHTML = tabelaProfissionais(grupos);
     }
   }
@@ -304,26 +312,187 @@ function preencherProfissionais(resultados) {
   setTimeout(passo, 0);
 }
 
+var LEGENDA_FORA = 'Entre parênteses, ao lado do nome: profissional que <b>não é desta eMulti</b> (não está cadastrado nela na aba PROFISSIONAIS) e aparece por atividades coletivas compartilhadas — '
+  + 'quantidade de atividades coletivas, de atendimentos coletivos (participações registradas) e de pessoas atendidas nelas, no quadrimestre do bloco.';
+
+// Atividades coletivas, atendimentos coletivos (linhas de participante) e pessoas distintas do
+// profissional no quadrimestre, com as MESMAS linhas que entram na nota dele (filtrarWbPorProfissional).
+function contarColetivasDoProf(eq, ano, q, nome) {
+  // Dentro de comEquipe: construirWb/suffixedName usam a equipe "ativa", como no cálculo da nota.
+  var rows = comEquipe(eq, function () {
+    var wb = filtrarWbPorProfissional(construirWb(eq), nome);
+    var ws = wb.Sheets[suffixedName('Participantes Ativ. Coletiva')];
+    return ws ? sheetToRows(ws) : [];
+  });
+  var res = { atividades: 0, atendimentos: 0, pessoas: 0 };
+  if (!rows || rows.length < 2) return res;
+  var h = rows[0];
+  var iD = colIndex(h, 'data'), iP = colIndex(h, 'participante'), iId = colIndex(h, 'id_atividade');
+  var iR = colRespParticipantes(h), iT = colIndex(h, 'tipo_atividade');
+  var mesesOk = {};
+  mesesDoQuad(ano, q).forEach(function (d) { mesesOk[d.getFullYear() + '-' + d.getMonth()] = true; });
+  var ativ = {}, pessoas = {};
+  rows.slice(1).forEach(function (r) {
+    var d = iD >= 0 ? parseBRDate(r[iD]) : null;
+    if (!d || !mesesOk[d.getFullYear() + '-' + d.getMonth()]) return;
+    var id = iId >= 0 ? String(r[iId] || '').trim() : '';
+    var k = id ? 'id:' + id : [d.getFullYear(), d.getMonth(), d.getDate(), iR >= 0 ? chaveProf(r[iR]) : '', iT >= 0 ? normalizeText(r[iT]) : ''].join('|');
+    ativ[k] = true;
+    var p = iP >= 0 ? String(r[iP] || '').trim() : '';
+    if (!p || p.indexOf('(sem lista nominal') === 0) return;
+    res.atendimentos++;
+    pessoas[p.toUpperCase()] = true;
+  });
+  res.atividades = Object.keys(ativ).length;
+  res.pessoas = Object.keys(pessoas).length;
+  return res;
+}
+
+function plural(n, um, varios) { return n + ' ' + (n === 1 ? um : varios); }
+function textoColetivas(c) {
+  if (!c) return '';
+  return plural(c.atividades, 'atividade coletiva', 'atividades coletivas') + ' · '
+    + plural(c.atendimentos, 'atendimento coletivo', 'atendimentos coletivos') + ' · '
+    + plural(c.pessoas, 'pessoa atendida', 'pessoas atendidas');
+}
+function textoOrigem(l) {
+  return l.origem && l.origem.length ? 'cadastro: eMulti ' + l.origem.join(', ') : 'não cadastrado nesta eMulti';
+}
+
+// Grupos visíveis conforme a pill de eMulti escolhida.
+function gruposVisiveis(grupos) {
+  var f = estado.profFiltroEq;
+  if (f && !grupos.some(function (g) { return g.eqKey === f; })) f = estado.profFiltroEq = '';
+  return f ? grupos.filter(function (g) { return g.eqKey === f; }) : grupos;
+}
+function ordenarLinhas(linhas) {
+  return linhas.slice().sort(function (a, b) {
+    var na = a.r && a.r.nota != null ? a.r.nota : -1, nb = b.r && b.r.nota != null ? b.r.nota : -1;
+    return nb - na || a.nome.localeCompare(b.nome, 'pt-BR');
+  });
+}
+
+function pillsEquipes(grupos) {
+  var vistos = {}, eqs = [];
+  grupos.forEach(function (g) { if (!vistos[g.eqKey]) { vistos[g.eqKey] = true; eqs.push({ key: g.eqKey, label: g.eqLabel }); } });
+  if (eqs.length < 2) return '';
+  function chip(key, label) {
+    var ativo = estado.profFiltroEq === key;
+    return '<button type="button" class="ap-chip' + (ativo ? ' ap-chip-ativo' : '') + '" data-ap-prof-eq="' + escapeHtml(key) + '" aria-pressed="' + ativo + '">' + escapeHtml(label) + '</button>';
+  }
+  return '<div class="ap-chips" role="group" aria-label="Filtrar por eMulti">' + chip('', 'Todas') + eqs.map(function (e) { return chip(e.key, e.label); }).join('') + '</div>';
+}
+
 function tabelaProfissionais(grupos) {
-  var corpo = grupos.map(function (g) {
-    var linhas = g.linhas.slice().sort(function (a, b) {
-      var na = a.r && a.r.nota != null ? a.r.nota : -1, nb = b.r && b.r.nota != null ? b.r.nota : -1;
-      return nb - na || a.nome.localeCompare(b.nome, 'pt-BR');
-    });
+  var corpo = gruposVisiveis(grupos).map(function (g) {
+    var linhas = ordenarLinhas(g.linhas);
     var destaque = estado.profissional ? chaveProf(estado.profissional) : null;
     return '<tr class="ap-grupo"><td colspan="5">' + escapeHtml(g.titulo) + '</td></tr>'
       + linhas.map(function (l) {
         var r = l.r;
         var sel = destaque && chaveProf(l.nome) === destaque ? ' class="ap-prio"' : '';
-        if (!r) return '<tr' + sel + '><td>' + escapeHtml(l.nome) + '</td><td colspan="4">—</td></tr>';
-        return '<tr' + sel + '><td>' + escapeHtml(l.nome) + '</td>'
+        var nomeHtml = escapeHtml(l.nome);
+        if (l.fora) {
+          nomeHtml += (l.cont ? ' <span class="ap-fora-cont">(' + escapeHtml(textoColetivas(l.cont)) + ')</span>' : '')
+            + '<br><span class="ap-fora-tag">' + escapeHtml(textoOrigem(l)) + '</span>';
+        }
+        if (!r) return '<tr' + sel + '><td>' + nomeHtml + '</td><td colspan="4">—</td></tr>';
+        return '<tr' + sel + '><td>' + nomeHtml + '</td>'
           + '<td>' + (r.m1 != null ? fmtNum(r.m1, 2) : '—') + ' ' + (r.classeM1 !== '—' ? pill(r.classeM1) : '') + '</td>'
           + '<td>' + (r.m2 != null ? fmtNum(r.m2, 2) + '%' : '—') + ' ' + (r.classeM2 !== '—' ? pill(r.classeM2) : '') + '</td>'
           + '<td><b>' + (r.nota != null ? fmtNum(r.nota, 2) : '—') + '</b></td>'
           + '<td>' + (r.desempenho && r.desempenho !== '—' ? pill(r.desempenho) : '—') + '</td></tr>';
       }).join('');
   }).join('');
-  return '<div class="ap-scroll"><table class="data-table ap-tabela"><thead><tr><th>Profissional</th><th>M1 (atend. por pessoa)</th><th>M2 (ações compartilhadas)</th><th>Nota final</th><th>Desempenho</th></tr></thead><tbody>' + corpo + '</tbody></table></div>';
+  return pillsEquipes(grupos)
+    + '<div class="ap-scroll"><table class="data-table ap-tabela"><thead><tr><th>Profissional</th><th>M1 (atend. por pessoa)</th><th>M2 (ações compartilhadas)</th><th>Nota final</th><th>Desempenho</th></tr></thead><tbody>' + corpo + '</tbody></table></div>';
+}
+
+// ---------- PDF só do card "Nota obtida por profissional" ----------
+function hexParaRgb(h) {
+  h = String(h || '#8A948F').replace('#', '');
+  return [parseInt(h.substr(0, 2), 16), parseInt(h.substr(2, 2), 16), parseInt(h.substr(4, 2), 16)];
+}
+function gerarPdfProfissionais() {
+  var ns = window.jspdf;
+  if (!ns || !ns.jsPDF) {
+    alert('Não foi possível carregar a biblioteca de geração de PDF (verifique a conexão com a internet) — tente novamente.');
+    return;
+  }
+  if (!estado.profGrupos) { alert('Aguarde o cálculo dos profissionais terminar e tente de novo.'); return; }
+  var grupos = gruposVisiveis(estado.profGrupos);
+  if (!grupos.length) { alert('Não há profissionais para gerar o PDF com os filtros atuais.'); return; }
+
+  var quadsTxt = estado.quads.map(function (k) { var p = k.split('-'); return rotuloQuad(+p[0], +p[1]); }).join(', ');
+  var eqSel = estado.profFiltroEq ? EQUIPES.filter(function (e) { return e.key === estado.profFiltroEq; })[0] : null;
+  var eqTxt = eqSel ? eqSel.label : estado.equipes.map(function (e) { return e.label; }).join(' + ');
+  var filtrosTxt = 'Quadrimestre: ' + quadsTxt + '  |  eMulti: ' + eqTxt + (estado.profissional ? '  |  Profissional: ' + estado.profissional : '');
+
+  var doc = new ns.jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+  var W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
+  var margin = 28, fullW = W - margin * 2;
+
+  doc.setFillColor(21, 63, 53); doc.rect(0, 0, W, 64, 'F');
+  doc.setTextColor(238, 243, 234); doc.setFont('helvetica', 'bold'); doc.setFontSize(15);
+  doc.text('Painel eMulti — Nota obtida por profissional', margin, 26);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(159, 192, 174);
+  doc.text('Gerado em ' + new Date().toLocaleString('pt-BR'), W - margin, 26, { align: 'right' });
+  doc.text(doc.splitTextToSize(filtrosTxt, fullW).slice(0, 2), margin, 44);
+
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(81, 96, 90);
+  doc.text(doc.splitTextToSize('Nota de cada profissional calculada só com as ações registradas por ele (mesma metodologia do filtro Profissional). Nota = pontos do M1 × 6 + pontos do M2 × 4.', fullW), margin, 84);
+
+  var COLS = 8, CLASSE_COLS = { 3: true, 5: true, 7: true };
+  var body = [];
+  grupos.forEach(function (g) {
+    body.push([{ content: g.titulo, colSpan: COLS, styles: { fillColor: [226, 236, 230], textColor: [21, 63, 53], fontStyle: 'bold', halign: 'center' } }]);
+    ordenarLinhas(g.linhas).forEach(function (l, i) {
+      var r = l.r;
+      var nome = l.nome + (l.fora ? (l.cont ? '\n(' + textoColetivas(l.cont) + ')' : '') + '\n' + textoOrigem(l) : '');
+      body.push([
+        i + 1, nome,
+        r && r.m1 != null ? fmtNum(r.m1, 2) : '—', r && r.classeM1 !== '—' ? r.classeM1 : '—',
+        r && r.m2 != null ? fmtNum(r.m2, 2) + '%' : '—', r && r.classeM2 !== '—' ? r.classeM2 : '—',
+        r && r.nota != null ? fmtNum(r.nota, 2) : '—', r && r.desempenho && r.desempenho !== '—' ? r.desempenho : '—'
+      ]);
+    });
+  });
+
+  doc.autoTable({
+    startY: 100, theme: 'grid', margin: { left: margin, right: margin, bottom: 40 },
+    head: [['Nº', 'Profissional', 'M1 (atend. por pessoa)', 'Faixa M1', 'M2 (ações compartilhadas)', 'Faixa M2', 'Nota final', 'Desempenho']],
+    body: body,
+    styles: { font: 'helvetica', fontSize: 8.6, cellPadding: 4.5, valign: 'middle', halign: 'center', lineColor: [224, 228, 220], lineWidth: 0.5, textColor: [30, 40, 36] },
+    headStyles: { fillColor: [21, 63, 53], textColor: [238, 243, 234], halign: 'center', fontStyle: 'bold' },
+    alternateRowStyles: { fillColor: [247, 249, 245] },
+    columnStyles: { 0: { cellWidth: 30 }, 1: { halign: 'left', cellWidth: 270 }, 6: { fontStyle: 'bold' } },
+    didParseCell: function (d) {
+      if (d.section !== 'body' || d.row.raw.length !== COLS) return;
+      if (CLASSE_COLS[d.column.index] && CLASS_PILL_HEX[d.cell.raw]) {
+        d.cell.styles.fillColor = hexParaRgb(CLASS_PILL_HEX[d.cell.raw]);
+        d.cell.styles.textColor = [255, 255, 255];
+        d.cell.styles.fontStyle = 'bold';
+      }
+    }
+  });
+
+  var y = doc.lastAutoTable.finalY + 16;
+  doc.setFont('helvetica', 'italic'); doc.setFontSize(8.3); doc.setTextColor(81, 96, 90);
+  var notas = doc.splitTextToSize('Linhas extras abaixo do nome: profissional que não é desta eMulti (não está cadastrado nela na aba PROFISSIONAIS) e aparece por atividades coletivas compartilhadas — atividades coletivas, atendimentos coletivos (participações registradas) e pessoas atendidas nelas, no quadrimestre do bloco. '
+    + 'Reuniões e o total de atividades coletivas da equipe não são atribuídos a um profissional, então a nota individual pode diferir da nota da equipe.', fullW);
+  if (y + notas.length * 11 > H - 40) { doc.addPage(); y = 40; }
+  doc.text(notas, margin, y);
+
+  var total = doc.internal.getNumberOfPages();
+  for (var pg = 1; pg <= total; pg++) {
+    doc.setPage(pg);
+    doc.setDrawColor(224, 228, 220); doc.setLineWidth(0.6); doc.line(margin, H - 28, W - margin, H - 28);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(120, 130, 125);
+    doc.text('Secretaria Municipal de Saúde de Varjota - Desenvolvido por Alidemberg Araújo - Coordenador do e-SUS Municipal', margin, H - 16);
+    doc.text('Página ' + pg + ' de ' + total, W - margin, H - 16, { align: 'right' });
+  }
+  var sufixo = eqSel ? '-' + eqSel.suffix.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase() : '';
+  doc.save('nota-por-profissional' + sufixo + '-' + new Date().toISOString().slice(0, 10) + '.pdf');
 }
 
 function pill(classe) {
@@ -401,9 +570,11 @@ function desenhar(resultados) {
     + '<div class="card ap-card"><h4 class="ap-h4">Resultado por equipe e quadrimestre</h4>'
     +   '<div class="ap-scroll"><table class="data-table ap-tabela"><thead><tr><th>Equipe</th><th>Período</th><th>M1 (atend. por pessoa)</th><th>M2 (ações compartilhadas)</th><th>Nota final</th><th>Desempenho</th></tr></thead><tbody>' + linhasRes + '</tbody></table></div>'
     +   '<p class="ap-sub">Cada quadrimestre é a média do M1/M2 de seus meses (cada mês com a janela móvel oficial de 4 meses). Em quadrimestre em andamento, só entram os meses já iniciados.</p></div>'
-    + '<div class="card ap-card"><h4 class="ap-h4">Nota obtida por profissional</h4>'
+    + '<div class="card ap-card"><div class="ap-topo"><h4 class="ap-h4">Nota obtida por profissional</h4>'
+    +     '<button type="button" class="pdf-btn ap-pdf-btn" id="apProfPdf" title="Gera o PDF só desta tabela (respeita a eMulti escolhida nas pills)"><span>Gerar PDF</span></button></div>'
     +   '<p class="ap-sub">Nota de cada profissional da eMulti nas equipes e quadrimestres escolhidos, calculada só com as ações registradas por ele (mesma metodologia do filtro Profissional).</p>'
     +   '<div id="apProfCorpo"></div>'
+    +   '<p class="ap-sub">' + LEGENDA_FORA + '</p>'
     +   '<p class="ap-sub">Reuniões e o total de atividades coletivas da equipe não são atribuídos a um profissional, então a nota individual pode diferir da nota da equipe e as notas individuais não se somam na da equipe.</p></div>'
     + '<div class="card ap-card" id="apPrioridades"></div>';
 
@@ -665,6 +836,18 @@ function ativar() {
 }
 
 function iniciar() {
+  document.addEventListener('click', function (ev) {
+    var t = ev.target && ev.target.closest ? ev.target : null;
+    if (!t) return;
+    var chip = t.closest('[data-ap-prof-eq]');
+    if (chip) {
+      estado.profFiltroEq = chip.getAttribute('data-ap-prof-eq') || '';
+      var box = el('apProfCorpo');
+      if (box && estado.profGrupos) box.innerHTML = tabelaProfissionais(estado.profGrupos);
+      return;
+    }
+    if (t.closest('#apProfPdf')) gerarPdfProfissionais();
+  });
   document.querySelectorAll('.tab[data-tab="pareto"]').forEach(function (btn) {
     btn.addEventListener('click', function () { setTimeout(ativar, 0); });
   });
