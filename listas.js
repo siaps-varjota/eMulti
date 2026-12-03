@@ -490,7 +490,8 @@ export function registrosCorrigiveisNoPrazo(agora){
       var motivo = c.motivo === 'reuniaosemtema' ? 'Reunião sem o tema Discussão de Caso/PTS: se houve discussão de caso, marque o tema'
         : c.motivo === 'sememulti' ? 'Nenhum profissional da eMulti registrado: confira o cadastro'
         : 'Só 1 profissional registrado: se houve outro, registre como secundário (CNS diferente)';
-      itens.push({fonte: 'Atividade coletiva', data: txt(r, iD), tipo: txt(r, iT), resp: txt(r, iR), motivo: motivo, sit: sit});
+      itens.push({fonte: 'Atividade coletiva', data: txt(r, iD), tipo: txt(r, iT), resp: txt(r, iR), motivo: motivo, sit: sit,
+        lista: suffixedName("Resumo Atividade Coletiva"), row: r});
     });
   }
   var rr = estadoApp.latestSheets && estadoApp.latestSheets[suffixedName("Resumo Reuniões")];
@@ -504,7 +505,8 @@ export function registrosCorrigiveisNoPrazo(agora){
       if(!semTema && !umSo) return;
       var motivo = semTema ? 'Reunião sem o tema Discussão de Caso/PTS: se houve discussão de caso, marque o tema'
         : 'Só 1 participante registrado: se houve outro profissional, registre como secundário (CNS diferente)';
-      itens.push({fonte: 'Reunião', data: txt(r, jD), tipo: txt(r, jT), resp: txt(r, jR), motivo: motivo, sit: sit});
+      itens.push({fonte: 'Reunião', data: txt(r, jD), tipo: txt(r, jT), resp: txt(r, jR), motivo: motivo, sit: sit,
+        lista: suffixedName("Resumo Reuniões"), row: r});
     });
   }
   return itens;
@@ -1321,7 +1323,7 @@ function construirModeloLista(name, cached, anterior, stateKey){
       // Participantes Ativ. Coletiva e Resumo Atividade Coletiva: o olho de Detalhes fica dentro do selo (sem coluna "Ações").
       c.push('<td>'+acaoM2BadgeHTML(classificacao, detalhesIconeBtnHTML(name, rowIdx))+'</td>'); t.push(classificacao.label);
     }
-    return {c:c, t:t, s:undefined, ua:{antes:!!r.atendAntesUA, depois:!!r.atendDepoisUA}};
+    return {c:c, t:t, s:undefined, ua:{antes:!!r.atendAntesUA, depois:!!r.atendDepoisUA}, src:r};
   });
   var m = {rows:rows, view:rows.slice(), sortCol:-1, sortDir:''};
   if(anterior && anterior.sortCol >= 0){ m.sortCol = anterior.sortCol; m.sortDir = anterior.sortDir; ordenarModeloLista(stateKey || name, m); }
@@ -1547,6 +1549,15 @@ var listsRenderedForWb = {};
 var pessoasFiltroAtual = null;
 window.__emultiPessoasAtendidasFiltradas = function(){ return pessoasFiltroAtual; };
 
+// Leva a lista (dentro de listsM1/listsM2) até linhas específicas e as destaca.
+// alvos = as próprias linhas da planilha (estadoApp.latestSheets[nome].rows[i]).
+// Devolve false quando a lista ou a linha não está no container.
+var focadoresLista = {};
+export function focarLinhasLista(containerId, listName, alvos){
+  var f = focadoresLista[containerId];
+  return f ? f(listName, alvos || []) : false;
+}
+
 export function renderListsSection(containerId, names){
   var el = document.getElementById(containerId);
   if(!el) return;
@@ -1691,7 +1702,7 @@ export function renderListsSection(containerId, names){
     var visiveis = m.view.slice(ini, fim);
     var nCols = card.querySelectorAll('thead th').length || 1;
     tbody.innerHTML = visiveis.length
-      ? visiveis.map(function(row){ return '<tr>'+row.c.join('')+'</tr>'; }).join('')
+      ? visiveis.map(function(row){ return '<tr'+(card._foco && card._foco.indexOf(row.src) >= 0 ? ' class="linha-foco"' : '')+'>'+row.c.join('')+'</tr>'; }).join('')
       : '<tr><td colspan="'+nCols+'" class="footnote" style="padding:14px 12px;">Nenhuma linha encontrada com esse filtro.</td></tr>';
     if(pagerEl){
       pagerEl.innerHTML = total <= LISTA_POR_PAGINA ? '' : ''
@@ -1926,6 +1937,7 @@ export function renderListsSection(containerId, names){
     });
     monthMs.setOptions(opts);
     monthMs.setSelected(listMonthFilters[key]);
+    container._msInstance = monthMs;
     applyFilters(container.closest('.list-card'));
   });
 
@@ -2107,6 +2119,47 @@ export function renderListsSection(containerId, names){
       try{ window.dispatchEvent(new CustomEvent('emulti:sincronizar-listas')); }catch(e){}
     });
   });
+
+  // Foco em linhas (aviso de prazo de 24 h → "Ver no M2"): mostra a lista, tira os filtros
+  // que escondem a linha, vai para a página dela e destaca.
+  function limparFiltrosLista(card){
+    var sk = card.getAttribute('data-state-key');
+    var busca = card.querySelector('.list-search'); if(busca) busca.value = '';
+    listMonthFilters[sk] = [];
+    var mw = card.querySelector('[data-month-filter]'); if(mw && mw._msInstance) mw._msInstance.setSelected([]);
+    card.querySelectorAll('.filter-pair').forEach(function(pair){
+      var cs = pair.querySelector('.filter-col'), vw = pair.querySelector('.filter-val-ms');
+      if(cs) cs.value = '';
+      if(vw && vw._msInstance){ vw._msInstance.setOptions([]); vw._msInstance.setSelected([]); vw.classList.add('ms-disabled'); }
+    });
+    listEquipePill[sk] = '';
+    card.querySelectorAll('[data-equipe-pill]').forEach(function(p){
+      var on = p.getAttribute('data-equipe-pill') === '';
+      p.classList.toggle('active', on); p.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    applyFilters(card);
+  }
+  focadoresLista[containerId] = function(listName, alvos){
+    var card = Array.prototype.filter.call(el.querySelectorAll('[data-list-card]'), function(c){ return c.getAttribute('data-list-card') === listName; })[0];
+    var m = card && listModel[card.getAttribute('data-state-key')];
+    if(!m) return false;
+    var ehAlvo = function(x){ return alvos.indexOf(x.src) >= 0; };
+    if(!m.rows.some(ehAlvo)) return false;
+    listActiveTab[containerId] = listName;
+    aplicarAbaAtiva();
+    if(!m.view.some(ehAlvo)) limparFiltrosLista(card);
+    card._foco = alvos.slice();
+    var idx = -1;
+    for(var i = 0; i < m.view.length; i++){ if(ehAlvo(m.view[i])){ idx = i; break; } }
+    listaPagina[listName] = Math.floor(Math.max(0, idx) / LISTA_POR_PAGINA) + 1;
+    paginarLista(card);
+    var tr = card.querySelector('tr.linha-foco');
+    if(tr){
+      tr.scrollIntoView({behavior: 'smooth', block: 'center'});
+      tr.classList.remove('linha-foco-pulso'); void tr.offsetWidth; tr.classList.add('linha-foco-pulso');
+    }
+    return true;
+  };
 
   // "Pessoas atendidas": botão que expande/recolhe as colunas Data 4 em diante.
   el.querySelectorAll('.list-card').forEach(function(card){
