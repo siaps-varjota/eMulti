@@ -248,7 +248,7 @@ function htmlCascata() {
   }
   return '<h3 class="ge-achado">' + escapeHtml(titulo) + '</h3>'
     + '<div class="ge-linha">'
-    + '<div class="ge-chips">' + st.equipes.map(function (e) { return '<button type="button" class="ge-chip" data-ge-casc-eq="' + e.key + '" aria-pressed="' + (e.key === st.cascataEq) + '">' + escapeHtml(e.label) + '</button>'; }).join('') + '</div>'
+    + '<div class="ge-chips">' + EQUIPES.map(function (e) { return '<button type="button" class="ge-chip" data-ge-casc-eq="' + e.key + '" aria-pressed="' + (e.key === st.cascataEq) + '">' + escapeHtml(e.label) + '</button>'; }).join('') + '</div>'
     + '<div class="ge-chips">' + ['M1', 'M2'].map(function (k) { return '<button type="button" class="ge-chip" data-ge-casc-ind="' + k + '" aria-pressed="' + (k === st.cascataInd) + '">' + k + '</button>'; }).join('') + '</div>'
     + '<label class="ge-sel">De <select id="geCascIni">' + ops(st.cascataIni) + '</select></label>'
     + '<label class="ge-sel">até <select id="geCascFim">' + ops(st.cascataFim) + '</select></label></div>'
@@ -517,13 +517,12 @@ function faixa(v, ind) { var b = LIM[ind]; return v > b[2] ? 'Ótimo' : v > b[1]
 function pillF(c) { return c && c !== '—' ? '<span class="ge-pill ge-pill-' + normalizeText(c).toLowerCase() + '">' + c + '</span>' : ''; }
 function eqEscolhida(chaveSt) {
   var eq = EQUIPES.filter(function (e) { return e.key === st[chaveSt]; })[0];
-  if (!eq || st.equipes.indexOf(eq) < 0) eq = st.equipes[0];
+  if (!eq) eq = st.equipes[0] || EQUIPES[0]; // pills próprias: não depende do filtro geral
   st[chaveSt] = eq.key;
   return eq;
 }
 function pillsEquipe(chaveSt, attr) {
-  if (st.equipes.length < 2) return '';
-  return '<div class="ge-chips">' + st.equipes.map(function (e) {
+  return '<div class="ge-chips">' + EQUIPES.map(function (e) {
     return '<button type="button" class="ge-chip" ' + attr + '="' + e.key + '" aria-pressed="' + (e.key === st[chaveSt]) + '">' + escapeHtml(e.label) + '</button>';
   }).join('') + '</div>';
 }
