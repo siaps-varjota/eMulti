@@ -1205,4 +1205,4 @@ function iniciar() {
 iniciar();
 
 // Reaproveitados pela aba Gestão Estratégica (gestao-estrategica.js).
-export { construirWb, mesesDoQuad, rotuloQuad, opcoesQuad, listarProfissionais, resultadoDoProfissional };
+export { construirWb, mesesDoQuad, rotuloQuad, opcoesQuad, listarProfissionais, resultadoDoProfissional, filtrarWbPorProfissional };
