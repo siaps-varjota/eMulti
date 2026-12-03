@@ -13,7 +13,7 @@ import {
   filtrarAtividadesColetivasPorEquipe, suffixedName, monthShortLabel,
   sheetToRows, colIndex, colRespParticipantes, normalizeText, normalizarNomeProf, nomeEhDaEmulti,
   criarLigacaoAtividades, criarFiltroResponsavelEmulti, parseBRDate, nomeEhDaEmultiDasEquipes,
-  equipesDaEmultiDoProfissional
+  equipesDaEmultiDoProfissional, limparNomeResponsavel
 } from './nucleo.js';
 import { profissionalColIndex } from './listas.js';
 import { latestRawSheets, latestWb } from './app.js';
@@ -239,7 +239,8 @@ function montar() {
 function listarProfissionais(equipes) {
   var nomes = {};
   function add(nome) {
-    nome = String(nome == null ? '' : nome).trim();
+    // Sem o aviso "(Responsável sem vínculo com a eMulti …)" que a planilha cola no nome.
+    nome = limparNomeResponsavel(nome);
     if (nome && nomeEhDaEmulti(nome) && !nomes[chaveProf(nome)]) nomes[chaveProf(nome)] = nome;
   }
   if (latestRawSheets && latestRawSheets['Atendimentos']) {
@@ -300,6 +301,10 @@ function preencherProfissionais(resultados) {
       // lista por atividade coletiva compartilhada. Para esses, mostra o volume de coletivas.
       var fora = !nomeEhDaEmultiDasEquipes(j.nome, [j.eq]), cont = null;
       if (fora) { try { cont = contarColetivasDoProf(j.eq, j.ano, j.q, j.nome); } catch (e) { console.warn('[analises] coletivas', j.nome, e); } }
+      // De fora e sem nenhuma produção no quadrimestre do bloco: não aparece (nem na tabela, nem no PDF,
+      // nem nos Paretos). Profissional da própria equipe aparece mesmo zerado.
+      var semProducao = !(r && (r.numM1 > 0 || r.numM2 > 0)) && !(cont && (cont.atividades > 0 || cont.atendimentos > 0));
+      if (fora && semProducao) continue;
       j.g.linhas.push({ nome: j.nome, r: r, fora: fora, cont: cont, origem: fora ? equipesDaEmultiDoProfissional(j.nome) : [] });
     }
     if (i < jobs.length) {
