@@ -1699,3 +1699,9 @@ h1,h2,h3,.serif{font-optical-sizing:auto;}
 @media (prefers-reduced-motion:reduce){.rf-spin{animation-duration:2.4s}}
 
 #tabPareto .ap-tabela tr.ap-grupo td{background:rgba(28,109,83,.08);font-weight:700;color:var(--ink);}
+#tabPareto .ap-chips{display:flex;flex-wrap:wrap;gap:8px;margin:2px 0 12px;}
+#tabPareto .ap-chip{border:1px solid var(--line);background:var(--surface);color:var(--ink-soft);border-radius:999px;padding:6px 14px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;transition:background .15s,color .15s,border-color .15s;}
+#tabPareto .ap-chip:hover{border-color:#1C6D53;color:#1C6D53;}
+#tabPareto .ap-chip-ativo,#tabPareto .ap-chip-ativo:hover{background:#153F35;border-color:#153F35;color:#fff;}
+#tabPareto .ap-fora-cont{color:#8A5A12;font-size:12.5px;font-weight:600;}
+#tabPareto .ap-fora-tag{display:inline-block;margin-top:2px;font-size:11.5px;color:var(--ink-soft);font-style:italic;}
