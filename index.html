@@ -120,6 +120,7 @@
   <button class="tab" data-tab="profissionais">Panoroma Assistencial</button>
   <button class="tab" data-tab="tendencia">Tendência</button>
   <button class="tab" data-tab="pareto">Análises</button>
+  <button class="tab" data-tab="gestao" hidden>Gestão Estratégica</button>
 </nav>
 </div>
 
@@ -406,6 +407,11 @@
       <ul class="notes-list" id="notesList"></ul>
     </details>
   </div><!-- /#tabPareto -->
+
+  <!-- Gestão Estratégica: só aparece para a categoria Coordenação (ver gestao-estrategica.js) -->
+  <div id="tabGestao" class="tab-panel">
+    <div id="geRaiz"></div>
+  </div><!-- /#tabGestao -->
 </main>
 
 <footer class="app-footer">
@@ -419,6 +425,7 @@
 <script type="module" src="agenda.js"></script>
 <script type="module" src="faltas.js"></script>
 <script type="module" src="analises-pareto.js"></script>
+<script type="module" src="gestao-estrategica.js"></script>
 <script src="auth.js"></script>
 </body>
 </html>
