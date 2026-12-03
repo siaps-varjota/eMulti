@@ -17,7 +17,7 @@ import {
   profissionaisRoster, normalizeText, escapeHtml, createMultiSelect, monthShortLabel,
   classificarM1, classificarM2, normalizarNomeProf, nomeEhDaEmultiDasEquipes,
   nomeEhDaEmulti, calcularJanelaPeriodo, limparNomeResponsavel,
-  calcularIndicadoresDoPeriodo, suffixedName, colRespParticipantes
+  calcularIndicadoresDoPeriodo, suffixedName, colRespParticipantes, temaEhDiscussaoCasoPts
 } from './nucleo.js';
 import { classificarAcaoM2Atividade } from './listas.js';
 import { latestRawSheets, latestWb } from './app.js';
@@ -773,6 +773,54 @@ function calcPontos(eq) {
   }
   if (corrig) acoes.push({ id: 'corrig', ind: 'M2', n: corrig, ef: 'compartilhadas', corrige: true, prazo: 'hoje (prazo de 24 h)',
     acao: 'Corrigir no PEC ' + corrig + ' atividade' + (corrig > 1 ? 's' : '') + ' registrada' + (corrig > 1 ? 's' : '') + ' hoje/ontem como específica (incluir o 2º profissional ou o tema Discussão de caso/PTS)' });
+  // M2: hábitos de registro na janela, por profissional desta eMulti. Projeção = o que dá para
+  // mudar até o fim do mês de referência (semanas restantes), na mesma proporção da janela.
+  var fimMes = new Date(ref.getFullYear(), ref.getMonth() + 1, 0), agora = hoje();
+  var semanas = (agora >= ref && agora <= fimMes) ? Math.max(1, Math.ceil((fimMes - agora + DIA) / (7 * DIA))) : 4;
+  var semJan = Math.max(1, (jan.fim - jan.inicio) / (7 * DIA));
+  var proj = function (n) { return Math.max(1, Math.round(n / semJan * semanas)); };
+  var daEq = function (n) { return n && nomeEhDaEmultiDasEquipes(n, [eq]); };
+  //  a) coletivas registradas com só 1 profissional, por responsável
+  var umProf = {}, totColResp = {}, semTema = 0;
+  if (rac.length > 1) {
+    var hR = rac[0], iDR = colIndex(hR, 'data'), iRR = colIndex(hR, 'responsavel');
+    rac.slice(1).forEach(function (r) {
+      var d = parseBRDate(r[iDR]);
+      if (!d || d < jan.inicio || d > jan.fim) return;
+      var c = classificarAcaoM2Atividade(hR, r), resp = iRR >= 0 ? limparNomeResponsavel(r[iRR]) : '';
+      if (c.motivo === 'reuniaosemtema') { semTema++; return; }
+      if (!daEq(resp)) return;
+      totColResp[resp] = (totColResp[resp] || 0) + 1;
+      if (c.classe === 'especifica' && c.motivo === 'umprofissional') umProf[resp] = (umProf[resp] || 0) + 1;
+    });
+  }
+  topo(umProf).forEach(function (prof) {
+    var n = proj(umProf[prof]);
+    acoes.push({ id: 'umprof|' + prof, ind: 'M2', n: n, ef: 'compartilhadas', corrige: true, prazo: 'até o fim de ' + nomeMes(ref),
+      acao: 'Convidar um 2º profissional (eSF ou eMulti) e registrá-lo no PEC nas coletivas de ' + prof + ': ' + umProf[prof] + ' de ' + totColResp[prof] + ' coletivas na janela saíram como específicas por ter só 1 profissional' });
+  });
+  //  b) reuniões sem o tema Discussão de caso/PTS (Resumo Atividade Coletiva + Resumo Reuniões)
+  var rr = filtrarLinhasPorEquipe(sheetToRows(latestRawSheets['Resumo Reuniões'] || []), [eq]) || [];
+  if (rr.length > 1) {
+    var hRr = rr[0], iDRr = colIndex(hRr, 'data'), iTRr = colIndex(hRr, 'temas_reuniao');
+    rr.slice(1).forEach(function (r) {
+      var d = parseBRDate(r[iDRr]);
+      if (d && d >= jan.inicio && d <= jan.fim && (iTRr < 0 || !temaEhDiscussaoCasoPts(r[iTRr]))) semTema++;
+    });
+  }
+  if (semTema) acoes.push({ id: 'semtema', ind: 'M2', n: proj(semTema), ef: 'compartilhadas', corrige: true, prazo: 'até o fim de ' + nomeMes(ref),
+    acao: 'Nas reuniões com a eSF em que se discute caso, marcar o tema "Discussão de caso / Projeto terapêutico singular" no PEC: ' + semTema + ' reunião' + (semTema > 1 ? 'ões' : '') + ' na janela saíram sem esse tema e contaram como específicas' });
+  //  c) atendimento compartilhado (consulta conjunta) para quem mais atende sozinho
+  var atProf = {};
+  atendimentos([eq]).forEach(function (a) {
+    if (a.d < jan.inicio || a.d > jan.fim) return;
+    var prof = limparNomeResponsavel(a.prof);
+    if (daEq(prof)) atProf[prof] = (atProf[prof] || 0) + 1;
+  });
+  topo(atProf).slice(0, 3).forEach(function (prof) {
+    acoes.push({ id: 'dupla|' + prof, ind: 'M2', n: semanas, ef: 'compartilhadas', corrige: true, prazo: 'até o fim de ' + nomeMes(ref),
+      acao: 'Fazer 1 atendimento compartilhado por semana com ' + prof + ' (consulta conjunta com a eSF ou outro profissional da eMulti, os 2 registrados no PEC): ' + atProf[prof] + ' atendimentos individuais na janela' });
+  });
   // Metas para a próxima faixa
   var v1 = base.d1 ? base.n1 / base.d1 : 0, v2 = base.d2 ? 100 * base.n2 / base.d2 : 0;
   var f2 = faixa(v2, 'M2'), U2 = { Regular: 1, Suficiente: 2.5, Bom: 5 }[f2];
@@ -821,11 +869,12 @@ function htmlPontos() {
         var meta = a.id.indexOf('meta') === 0, on = !st.pontosDesm[a.id];
         return '<tr class="' + (meta ? 'ge-meta' : on ? '' : 'ge-off') + '"><td>' + (meta ? '<small>meta</small>' : '<input type="checkbox" data-ge-acao="' + escapeHtml(a.id) + '"' + (on ? ' checked' : '') + ' aria-label="Incluir no plano">') + '</td>'
           + '<td>' + escapeHtml(a.acao) + '</td><td><span class="ge-tag ge-tag-' + a.ind + '">' + a.ind + '</span></td><td>' + escapeHtml(a.prazo) + '</td>'
-          + '<td style="white-space:nowrap">+' + fmtInt(a.n) + ' ' + a.ef + '</td><td style="white-space:nowrap">' + sinal(a.delta, 2) + (a.ind === 'M2' ? ' p.p.' : '') + '</td></tr>';
+          + '<td style="white-space:nowrap">+' + fmtInt(a.n) + ' ' + (a.n === 1 ? a.ef.replace(/s$/, '') : a.ef) + '</td><td style="white-space:nowrap">' + sinal(a.delta, 2) + (a.ind === 'M2' ? ' p.p.' : '') + '</td></tr>';
       }).join('') + '</tbody></table></div>' : '')
     + (P.agendaCarregada ? '' : '<p class="ge-nota"><button type="button" class="ge-chip" data-ge-carregar-agenda>Carregar agendamentos</button> para incluir quem faltou ao último agendamento.</p>')
     + '<p class="ge-nota">Janela atual = 4 meses até ' + monthShortLabel(P.ref) + '. Nota da janela = pontos de M1 (×6) e M2 (×4) da janela atual, não a média do quadrimestre. Ordem: quanto cada ação anda do caminho até a próxima faixa do seu indicador. '
-    + 'Cada retorno soma 1 atendimento sem aumentar as pessoas; corrigir uma atividade no PEC transforma 1 específica em compartilhada; uma compartilhada nova soma no numerador e no total. As metas (sem caixa) mostram quanto falta para subir de faixa e não entram na soma.</p>';
+    + 'Cada retorno soma 1 atendimento sem aumentar as pessoas; corrigir uma atividade no PEC transforma 1 específica em compartilhada; uma compartilhada nova soma no numerador e no total. '
+    + 'Ações de M2 por profissional: a quantidade é o que o hábito da janela gera nas semanas que faltam do mês (a coletiva ou o atendimento aconteceriam de qualquer jeito; muda só o registro como compartilhado). A extração não mostra atendimentos individuais compartilhados, por isso a consulta conjunta aparece para quem mais atende. As metas (sem caixa) mostram quanto falta para subir de faixa e não entram na soma.</p>';
 }
 
 // ---------------------------------------------------------------------
