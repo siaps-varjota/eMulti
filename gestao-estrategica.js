@@ -13,10 +13,10 @@ import {
   EQUIPES, estadoApp, calcularSerieTendencia, colIndex, sheetToRows, parseBRDate,
   filtrarLinhasPorEquipe, filtrarAtividadesColetivasPorEquipe, criarFiltroResponsavelEmulti,
   profissionaisRoster, normalizeText, escapeHtml, createMultiSelect, monthShortLabel,
-  classificarM1, classificarM2, normalizarNomeProf
+  classificarM1, classificarM2, normalizarNomeProf, nomeEhDaEmultiDasEquipes
 } from './nucleo.js';
 import { latestRawSheets, latestWb } from './app.js';
-import { construirWb, mesesDoQuad, opcoesQuad } from './analises-pareto.js';
+import { construirWb, mesesDoQuad, opcoesQuad, listarProfissionais, resultadoDoProfissional } from './analises-pareto.js';
 
 var DIA = 864e5;
 var MODULOS = [
@@ -31,7 +31,7 @@ var EM_BREVE = ['Pontos em jogo', 'Rede de colaboração', 'Faltas na nota', 'Qu
 var st = {
   montado: false, quad: null, equipes: [], modulo: 'coorte', charts: [],
   coorteProf: '', cascataEq: '', cascataInd: 'M1', cascataIni: null, cascataFim: null,
-  controleMetrica: 'total', comparacaoModo: 'M1', cache: { wb: null, mapa: {} }
+  controleMetrica: 'total', comparacaoModo: 'M1', cache: { wb: null, mapa: {} }, compToken: 0
 };
 
 function el(id) { return document.getElementById(id); }
@@ -426,14 +426,83 @@ function htmlComparacao() {
       var f1 = x.m1 != null ? classificarM1(x.m1) : '—', f2 = x.m2 != null ? classificarM2(x.m2) : '—';
       return '<tr><td>' + escapeHtml(x.eq.label) + '</td><td>' + x.nProf + '</td><td>' + (x.m1 != null ? fmt(x.m1, 2) + ' <small>' + f1 + '</small>' : '—') + '</td><td>' + (x.m2 != null ? fmt(x.m2, 2) + '% <small>' + f2 + '</small>' : '—') + '</td><td>' + (x.nProf ? fmt(x.num1 / x.nProf / 4, 1) : '—') + '</td><td>' + (x.nProf ? fmt(x.num2 / x.nProf / 4, 1) : '—') + '</td></tr>';
     }).join('') + '</tbody></table></div>'
-    + '<p class="ge-nota">Janela de 4 meses até ' + monthShortLabel(ultimoMesQuad()) + ', dividida por 4 e pelo número de profissionais cadastrados na eMulti (aba PROFISSIONAIS). Barra verde = acima da média das eMultis (' + fmt(med, 1) + '). Não considera carga horária nem afastamentos.</p>';
+    + '<p class="ge-nota">Janela de 4 meses até ' + monthShortLabel(ultimoMesQuad()) + ', dividida por 4 e pelo número de profissionais cadastrados na eMulti (aba PROFISSIONAIS). Barra verde = acima da média das eMultis (' + fmt(med, 1) + '). Não considera carga horária nem afastamentos.</p>'
+    + '<h3 class="ge-achado ge-achado-2">Por profissional</h3>'
+    + '<div id="geCompProf"><p class="ge-vazio">Calculando os profissionais…</p></div>';
+}
+
+// Profissionais de cada eMulti: mesma metodologia da tabela "Nota obtida por profissional"
+// (Análises): só as ações registradas pelo profissional. Por mês = numerador da janela de
+// referência (4 meses até o último mês do quadrimestre) ÷ 4. Quem não é da eMulti e não teve
+// produção fica de fora; quem é da equipe aparece mesmo zerado.
+function linhaProf(eq, q, nome) {
+  return cache('prof|' + eq.key + '|' + q.ano + '|' + q.q + '|' + normalizarNomeProf(nome), function () {
+    var r = resultadoDoProfissional(eq, q.ano, q.q, nome);
+    var fora = !nomeEhDaEmultiDasEquipes(nome, [eq]);
+    var prod = !!(r && (r.numM1 > 0 || r.numM2 > 0));
+    if (fora && !prod) return null;
+    return { nome: nome, fora: fora, r: r, atMes: r && r.numM1 > 0 ? r.numM1 / 4 : 0, compMes: r && r.numM2 > 0 ? r.numM2 / 4 : 0 };
+  });
+}
+function carregarProfissionais() {
+  var box = el('geCompProf');
+  if (!box) return;
+  var token = ++st.compToken, q = quadAtual(), eqs = st.equipes.slice();
+  var jobs = [];
+  eqs.forEach(function (eq) { listarProfissionais([eq]).forEach(function (nome) { jobs.push({ eq: eq, nome: nome }); }); });
+  var porEq = {}; eqs.forEach(function (e) { porEq[e.key] = []; });
+  var i = 0;
+  (function passo() {
+    if (token !== st.compToken || !el('geCompProf')) return; // trocou de módulo/filtro
+    var fim = Math.min(i + 3, jobs.length);
+    for (; i < fim; i++) {
+      try { var l = linhaProf(jobs[i].eq, q, jobs[i].nome); if (l) porEq[jobs[i].eq.key].push(l); }
+      catch (e) { console.warn('[gestão] profissional', jobs[i].nome, e); }
+    }
+    if (i < jobs.length) { el('geCompProf').innerHTML = '<p class="ge-vazio">Calculando os profissionais… ' + i + ' de ' + jobs.length + '</p>'; setTimeout(passo, 0); return; }
+    el('geCompProf').innerHTML = htmlProfissionais(eqs, porEq);
+  })();
+}
+function htmlProfissionais(eqs, porEq) {
+  var M1 = st.comparacaoModo === 'M1';
+  var blocos = eqs.map(function (eq) {
+    var linhas = (porEq[eq.key] || []).slice();
+    if (!linhas.length) return '';
+    var val = function (l) { return M1 ? l.atMes : l.compMes; };
+    // Média dos profissionais DA equipe (não total ÷ cadastrados: uma ação compartilhada conta
+    // para cada profissional que participou, então a soma individual passa do total da equipe).
+    var daEq = linhas.filter(function (l) { return !l.fora; });
+    var mediaEq = daEq.length ? daEq.reduce(function (s2, l) { return s2 + val(l); }, 0) / daEq.length : null;
+    linhas.sort(function (a, b) { return val(b) - val(a) || a.nome.localeCompare(b.nome, 'pt-BR'); });
+    var mx = Math.max.apply(null, linhas.map(val).concat([mediaEq || 0, 0.0001]));
+    var abaixo = mediaEq != null ? linhas.filter(function (l) { return !l.fora && val(l) < mediaEq; }).length : 0;
+    var pill = function (c) { return c && c !== '—' ? '<span class="ge-pill ge-pill-' + normalizeText(c).toLowerCase() + '">' + c + '</span>' : ''; };
+    return '<div class="ge-prof-bloco"><div class="ge-prof-cab"><b>' + escapeHtml(eq.label) + '</b>'
+      + (mediaEq != null ? '<span>média dos profissionais da equipe: <b>' + fmt(mediaEq, 1) + '</b> ' + (M1 ? 'atendimentos' : 'compartilhadas') + '/mês · ' + abaixo + ' de ' + daEq.length + ' abaixo da média</span>' : '') + '</div>'
+      + '<div class="ge-scroll"><table class="data-table ge-tab ge-tab-prof"><thead><tr><th>Profissional</th><th>M1</th><th>M2</th><th>Atendimentos/mês</th><th>Compartilhadas/mês</th><th class="ge-col-barra">' + (M1 ? 'Atendimentos/mês' : 'Compartilhadas/mês') + ' em relação à média dos profissionais</th></tr></thead><tbody>'
+      + linhas.map(function (l) {
+        var r = l.r || {}, v = val(l), rel = mediaEq ? v / mediaEq * 100 : null;
+        var cor = rel == null ? '#9DB3A6' : rel >= 100 ? '#2F6F5E' : rel >= 60 ? '#C68A3D' : '#B5474B';
+        return '<tr' + (l.fora ? ' class="ge-fora"' : '') + '><td>' + escapeHtml(l.nome) + (l.fora ? ' <small>* de outra eMulti</small>' : '') + '</td>'
+          + '<td>' + (r.m1 != null ? fmt(r.m1, 2) + ' ' + pill(r.classeM1) : '—') + '</td>'
+          + '<td>' + (r.m2 != null ? fmt(r.m2, 2) + '% ' + pill(r.classeM2) : '—') + '</td>'
+          + '<td>' + fmt(l.atMes, 1) + '</td><td>' + fmt(l.compMes, 1) + '</td>'
+          + '<td class="ge-col-barra"><div class="ge-rel"><span class="ge-bar"><i style="width:' + (v / mx * 100).toFixed(1) + '%;background:' + cor + '"></i>'
+          + (mediaEq ? '<em style="left:' + (mediaEq / mx * 100).toFixed(1) + '%" title="Média dos profissionais da equipe"></em>' : '') + '</span>'
+          + '<span class="ge-rel-v">' + (rel != null ? fmt(rel, 0) + '%' : '—') + '</span></div></td></tr>';
+      }).join('') + '</tbody></table></div></div>';
+  }).join('');
+  if (!blocos) return '<p class="ge-vazio">Nenhum profissional com produção nas eMultis escolhidas.</p>';
+  return blocos + '<p class="ge-nota">Cada profissional é calculado só com as ações registradas por ele (mesma metodologia da tabela "Nota obtida por profissional", na aba Análises). '
+    + 'Por mês = janela de 4 meses até ' + monthShortLabel(ultimoMesQuad()) + ' ÷ 4. Barra: verde = na média dos profissionais da equipe ou acima; âmbar = 60% a 99% da média; vermelho = abaixo de 60%. O traço marca essa média (calculada só com quem é da eMulti). '
+    + 'Uma ação compartilhada conta para cada profissional que participou dela, por isso a soma dos profissionais passa do total da equipe e a média deles é maior que a da barra de cima. * Profissional de outra eMulti que participou de atividades desta.</p>';
 }
 
 // ---------------------------------------------------------------------
 // Montagem da aba
 // ---------------------------------------------------------------------
 var HTML = { coorte: htmlCoorte, cascata: htmlCascata, controle: htmlControle, conversao: htmlConversao, comparacao: htmlComparacao };
-var DESENHO = { cascata: desenharCascata, controle: desenharControle };
+var DESENHO = { cascata: desenharCascata, controle: desenharControle, comparacao: carregarProfissionais };
 
 function montar() {
   var raiz = el('geRaiz');
