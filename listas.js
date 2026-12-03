@@ -1325,6 +1325,12 @@ function construirModeloLista(name, cached, anterior, stateKey){
   });
   var m = {rows:rows, view:rows.slice(), sortCol:-1, sortDir:''};
   if(anterior && anterior.sortCol >= 0){ m.sortCol = anterior.sortCol; m.sortDir = anterior.sortDir; ordenarModeloLista(stateKey || name, m); }
+  else {
+    // Padrão: data mais recente primeiro (as planilhas vêm em ordem crescente).
+    var idxData = listDateColIdx[stateKey || name];
+    if(typeof idxData === 'number' && idxData >= 0){ m.sortCol = idxData; m.sortDir = 'desc'; ordenarModeloLista(stateKey || name, m); }
+  }
+  m.view = m.rows.slice();
   return m;
 }
 
@@ -1429,7 +1435,8 @@ function renderListCard(name, containerId){
     var theadHtml = '<tr>'+cached.headers.map(function(h,i){
         var oculta = isParticipantesColetiva && (idxsProfNumerados.indexOf(i) !== -1 || i === colQtdProfEnvolvidosOculta(cached.headers));
         if(oculta) return '<th class="part-col-oculta">'+escapeHtml(h)+'</th>';
-        return '<th class="sortable-th'+(idxsDataExtra.indexOf(i) !== -1 ? ' pa-data-extra' : '')+'" data-col-idx="'+i+'">'+escapeHtml(h)+'<span class="sort-ind"></span></th>';
+        var ehDataPadrao = (i === dateColIdx);
+        return '<th class="sortable-th'+(idxsDataExtra.indexOf(i) !== -1 ? ' pa-data-extra' : '')+(ehDataPadrao ? ' sort-desc' : '')+'" data-col-idx="'+i+'"'+(ehDataPadrao ? ' data-sort-dir="desc"' : '')+'>'+escapeHtml(h)+'<span class="sort-ind"></span></th>';
       }).join('')
       + ((isParticipantesColetiva || ehListaResumoAtividadeColetiva(name))
           ? '<th class="sortable-th" data-col-idx="'+cached.headers.length+'">AÇÃO M2<span class="sort-ind"></span></th>'
