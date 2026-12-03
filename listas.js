@@ -402,7 +402,7 @@ function textoCelulaLista(row, idx){
   return (v===undefined||v===null) ? '' : String(v).trim();
 }
 
-function classificarAcaoM2Atividade(headers, row){
+export function classificarAcaoM2Atividade(headers, row){
   // Reunião (de equipe / outras equipes / intersetorial): só é Compartilhada
   // quando o tema é "Discussão de caso / Projeto terapêutico singular" — mesma
   // regra do numerador do M2 (ver calcularIndicadoresDoPeriodo).
