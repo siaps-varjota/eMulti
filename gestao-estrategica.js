@@ -474,8 +474,8 @@ function htmlDiario() {
             : '; em média, ' + fmt(med, 1) + '% das ações de cada dia foram compartilhadas');
   }
   return '<h3 class="ge-achado ge-achado-2">' + escapeHtml(titulo) + '</h3>'
-    + '<div class="ge-chips"><button type="button" class="ge-chip" data-ge-cep-dia="M1" aria-pressed="' + M1 + '">M1 diário: taxa média de retorno</button>'
-    + '<button type="button" class="ge-chip" data-ge-cep-dia="M2" aria-pressed="' + !M1 + '">M2 diário: % de ações compartilhadas</button></div>'
+    + '<div class="ge-chips"><button type="button" class="ge-chip" data-ge-cep-dia="M1" aria-pressed="' + M1 + '">Taxa de retorno por dia (janela do M1)</button>'
+    + '<button type="button" class="ge-chip" data-ge-cep-dia="M2" aria-pressed="' + !M1 + '">Ações compartilhadas por dia (M2)</button></div>'
     + '<div class="ge-kpis"><div><span>' + (M1 ? 'Taxa média de retorno' : 'Média diária') + '</span><b>' + (med == null ? '—' : fmt(med, dec) + un) + '</b></div>'
     + '<div><span>Melhor dia</span><b>' + (melhor ? fmt(melhor[chave], dec) + un + ' <small style="font-size:13px;font-weight:500">(' + brData(melhor.d) + ')</small>' : '—') + '</b></div>'
     + '<div><span>Dias com registro</span><b>' + com.length + '</b></div>'
