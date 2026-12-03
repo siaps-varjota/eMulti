@@ -1203,3 +1203,6 @@ function iniciar() {
   });
 }
 iniciar();
+
+// Reaproveitados pela aba Gestão Estratégica (gestao-estrategica.js).
+export { construirWb, mesesDoQuad, rotuloQuad, opcoesQuad };
