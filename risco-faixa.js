@@ -16,7 +16,8 @@
 // M1: atendimentos por pessoa · M2: pontos percentuais.
 export var MARGEM_RISCO = { m1: 0.2, m2: 0.2 };
 // "Colchão" de segurança sugerido acima do limite da faixa.
-export var COLCHAO = { m1: 0.5, m2: 0.5 };
+// M2: 0,20 p.p. — mesma margem segura do card "Meta do quadrimestre" (Ótimo: 5,20%).
+export var COLCHAO = { m1: 0.5, m2: 0.2 };
 
 var LIMITE_BUSCA = 200000;
 
