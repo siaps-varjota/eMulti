@@ -1816,3 +1816,6 @@ h1,h2,h3,.serif{font-optical-sizing:auto;}
 @keyframes paGira{to{transform:rotate(360deg);}}
 body.painel-atualizando .main{opacity:.5;cursor:progress;}
 body.painel-atualizando .main *{pointer-events:none;}
+/* Nota da projeção do M2 nos cards de meta (ações previstas até o fim do período) */
+.meta-proj-note{margin:8px 0 10px;padding:7px 10px;border-radius:10px;background:#F2F6FC;border:1px dashed #9DB4D6;color:#28466F;font-size:13px;line-height:1.45;}
+.meta-proj-note-mini{margin:6px 0 8px;font-size:12.5px;}

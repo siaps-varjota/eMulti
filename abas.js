@@ -2550,6 +2550,7 @@ export function metaQuadrimestreHTML(titulo, base, baseLabel, cardsCfg, prelimin
     +   '<div class="meta-quad-titles"><h3>'+titulo+'</h3><p>Base: <b>'+fmtInt(base)+'</b> '+baseLabel+'</p></div>'
     +   selo
     + '</div>'
+    + projecaoMetaHTML(cardsCfg, 'meta-proj-note')
     + metaProgressoHTML(cardsCfg)
     + '<div class="mq-tiers">'+cardsHtml+'</div>'
     + '</div>';
@@ -2606,6 +2607,7 @@ export function metaQuadrimestreMiniHTML(base, baseLabel, cardsCfg, preliminar, 
     +   '<h4>Meta do quadrimestre'+(projecaoLabel
           ? ' <span class="pill-preliminar-mini" title="Meses ainda sem dado real são projetados pelo ritmo de '+escapeHtml(projecaoLabel)+'">Projeção</span>'
           : (preliminar ? ' <span class="pill-preliminar-mini">Preliminar</span>' : ''))+'</h4></div>'
+    + projecaoMetaHTML(cardsCfg, 'meta-proj-note meta-proj-note-mini')
     + '<div class="meta-mini-rows">'+rows+'</div>'
     + '</div>';
 }
@@ -2687,6 +2689,37 @@ export function calcularMetasQuadrimestre(numerador, denominador, thresholds, un
   var semanasRestantes = diasRestantes/7;
   var janelas = (opcoes && opcoes.janelas && opcoes.janelas.length>1) ? opcoes.janelas : null;
   var isM2 = !!(opcoes && opcoes.somaNoDenominador);
+  // M2: projeção das ações que ainda vão acontecer (atendimentos, atividades e reuniões no ritmo
+  // do quadrimestre, ver projecaoAcoesM2 no app.js). Elas aumentam o denominador de cada janela
+  // ainda aberta até o fim do seu mês, então o que falta já conta com essa diluição — e não só
+  // com o denominador de hoje. Mês fechado fica como está.
+  var proj = (isM2 && opcoes && opcoes.projecao && opcoes.projecao.porDia > 0 && opcoes.projecao.base) ? opcoes.projecao : null;
+  function extraAte(fim){
+    if(!proj || !(fim instanceof Date) || isNaN(fim)) return 0;
+    var d0 = new Date(proj.base.getFullYear(), proj.base.getMonth(), proj.base.getDate());
+    var d1 = new Date(fim.getFullYear(), fim.getMonth(), fim.getDate());
+    var dias = Math.round((d1 - d0)/86400000);
+    return dias > 0 ? Math.round(proj.porDia * dias) : 0;
+  }
+  var projecaoInfo = null;
+  if(proj){
+    if(janelas){
+      var maiorExtra = 0, ateData = null;
+      janelas = janelas.map(function(j){
+        if(j.fechado || !(j.dt instanceof Date)) return j;
+        var fimMes = new Date(j.dt.getFullYear(), j.dt.getMonth()+1, 0);
+        var ex = extraAte(fimMes);
+        if(ex > maiorExtra){ maiorExtra = ex; ateData = fimMes; }
+        return ex > 0 ? Object.assign({}, j, {den: j.den + ex, extraProjetado: ex}) : j;
+      });
+      if(maiorExtra > 0) projecaoInfo = {extra: maiorExtra, ate: ateData};
+    } else {
+      var fimP = (opcoes.fimPeriodo instanceof Date && !isNaN(opcoes.fimPeriodo)) ? opcoes.fimPeriodo : fimQuad;
+      var ex1 = extraAte(fimP);
+      if(ex1 > 0){ denominador = (denominador||0) + ex1; projecaoInfo = {extra: ex1, ate: fimP}; }
+    }
+    if(projecaoInfo){ projecaoInfo.porDia = proj.porDia; projecaoInfo.base = proj.base; }
+  }
   // Quanto falta para o resultado ficar ACIMA de `valor` (fração no M2, razão no M1).
   function faltaPara(valor){
     // Faixa é "MAIOR QUE" o limite (Nota Metodológica: Ótimo M1 > 3, M2 > 5), comparando o resultado já arredondado
@@ -2737,6 +2770,7 @@ export function calcularMetasQuadrimestre(numerador, denominador, thresholds, un
   // M2: guarda numerador/denominador atuais nos cards para a "Evolução" calcular o que falta
   // subindo os dois juntos (ver faltaM2ParaMeta). Propriedade do array: não muda quem só percorre os cards.
   if(opcoes && opcoes.somaNoDenominador) cards.somaDen = {num: numerador||0, den: denominador||0, janelas: janelas};
+  if(projecaoInfo) cards.projecao = projecaoInfo;
   return {cards: cards, preliminar: hoje < fimQuad};
 }
 
@@ -2750,6 +2784,15 @@ export var M2_META_THRESHOLDS = [
   {value:0.025, seguro:0.0275, label:'Bom (M2 > 2,50%)',  color:'var(--arc-bom)'},
   {value:0.05,  seguro:0.053,  label:'Ótimo (M2 > 5,00%)', color:'var(--arc-otimo)'}
 ];
+
+// Nota da projeção do M2 (ações que ainda vão acontecer até o fim do período). Vazia sem projeção.
+function projecaoMetaHTML(cardsCfg, cls){
+  var p = cardsCfg && cardsCfg.projecao;
+  if(!p || !(p.extra > 0)) return '';
+  return '<p class="'+cls+'" title="Ações realizadas por dia no quadrimestre (atendimentos individuais, atividades coletivas e reuniões), até '+fmtBRDate(p.base)+', data do último registro. Elas entram no denominador do M2.">'
+    + '📈 Já conta com <b>+'+fmtInt(p.extra)+'</b> ações realizadas previstas até '+fmtBRDate(p.ate)
+    + ' (ritmo do quadrimestre: '+fmtDecMeta(p.porDia)+' por dia). Elas aumentam o denominador e baixam o M2, por isso o que falta já inclui essa diferença.</p>';
+}
 
 // Linha da margem segura nos cards de meta. Vazia quando a faixa não tem margem definida.
 function margemSeguraHTML(c, cls){
