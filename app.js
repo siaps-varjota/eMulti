@@ -858,14 +858,14 @@ function periodoEfetivoAtual(){
 // Reaproveita as janelas já calculadas (`jaMeses`/`jaJanelas`) e calcula só as que faltam.
 // ---------- Calendário de atendimento usado na projeção do M2 ----------
 // A projeção conta só os DIAS DE ATENDIMENTO (segunda a sexta), e cada dia vale pelas horas
-// atendidas: um dia de HORAS_DIA_NORMAL horas vale 1; um dia de horário corrido de 5h30 vale
-// 5,5 ÷ 8. Para mudar o calendário de um mês, edite PERIODOS_ESPECIAIS_PROJECAO:
-//   {de, ate, horas: 5.5, rotulo}  → dias com carga reduzida (ex.: horário corrido)
+// atendidas: um dia de HORAS_DIA_NORMAL horas vale 1; um dia de horário corrido de 4h30 (7h30 ao meio-dia)
+// vale 4,5 ÷ 8. Para mudar o calendário de um mês, edite PERIODOS_ESPECIAIS_PROJECAO:
+//   {de, ate, horas: 4.5, rotulo}  → dias com carga reduzida (ex.: horário corrido)
 //   {de, ate, fechado: true, rotulo} → dias sem atendimento (recesso, férias coletivas)
 // Datas no formato 'AAAA-MM-DD'. Feriados avulsos vão em FERIADOS_PROJECAO.
 var HORAS_DIA_NORMAL = 8;
 var PERIODOS_ESPECIAIS_PROJECAO = [
-  {de: '2026-12-01', ate: '2026-12-18', horas: 5.5, rotulo: 'horário corrido de 5h30 até 18/12'},
+  {de: '2026-12-01', ate: '2026-12-18', horas: 4.5, rotulo: 'horário corrido de 4h30 (7h30 às 12h) até 18/12'},
   {de: '2026-12-19', ate: '2027-01-01', fechado: true, rotulo: 'sem atendimento de 19/12 em diante'}
 ];
 var FERIADOS_PROJECAO = ['2026-09-07', '2026-10-12', '2026-11-02', '2026-11-15', '2026-11-20', '2026-12-25'];
