@@ -856,11 +856,62 @@ function periodoEfetivoAtual(){
 
 // Janela oficial de cada mês de `meses` + rótulo curto ("Out") + se o mês já fechou.
 // Reaproveita as janelas já calculadas (`jaMeses`/`jaJanelas`) e calcula só as que faltam.
+// ---------- Calendário de atendimento usado na projeção do M2 ----------
+// A projeção conta só os DIAS DE ATENDIMENTO (segunda a sexta), e cada dia vale pelas horas
+// atendidas: um dia de HORAS_DIA_NORMAL horas vale 1; um dia de horário corrido de 5h30 vale
+// 5,5 ÷ 8. Para mudar o calendário de um mês, edite PERIODOS_ESPECIAIS_PROJECAO:
+//   {de, ate, horas: 5.5, rotulo}  → dias com carga reduzida (ex.: horário corrido)
+//   {de, ate, fechado: true, rotulo} → dias sem atendimento (recesso, férias coletivas)
+// Datas no formato 'AAAA-MM-DD'. Feriados avulsos vão em FERIADOS_PROJECAO.
+var HORAS_DIA_NORMAL = 8;
+var PERIODOS_ESPECIAIS_PROJECAO = [
+  {de: '2026-12-01', ate: '2026-12-18', horas: 5.5, rotulo: 'horário corrido de 5h30 até 18/12'},
+  {de: '2026-12-19', ate: '2027-01-01', fechado: true, rotulo: 'sem atendimento de 19/12 em diante'}
+];
+var FERIADOS_PROJECAO = ['2026-09-07', '2026-10-12', '2026-11-02', '2026-11-15', '2026-11-20', '2026-12-25'];
+
+function isoDiaProj(d){ return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2); }
+
+// Peso de um dia: 0 sem atendimento, 1 dia normal, horas/HORAS_DIA_NORMAL dia reduzido.
+function pesoDiaProjecao(d){
+  var dow = d.getDay();
+  if(dow === 0 || dow === 6) return 0;
+  var iso = isoDiaProj(d);
+  if(FERIADOS_PROJECAO.indexOf(iso) >= 0) return 0;
+  for(var k=0; k<PERIODOS_ESPECIAIS_PROJECAO.length; k++){
+    var p = PERIODOS_ESPECIAIS_PROJECAO[k];
+    if(iso >= p.de && iso <= p.ate){
+      if(p.fechado) return 0;
+      if(p.horas != null) return Math.max(0, p.horas/HORAS_DIA_NORMAL);
+    }
+  }
+  return 1;
+}
+
+// Soma dos pesos dos dias de `ini` até `fim` (inclusive), o último dia com atendimento e os
+// períodos especiais que caíram no intervalo (para a nota do card).
+function diasEquivalentes(ini, fim){
+  var d = new Date(ini.getFullYear(), ini.getMonth(), ini.getDate());
+  var f = new Date(fim.getFullYear(), fim.getMonth(), fim.getDate());
+  var soma = 0, ultimo = null, rotulos = [];
+  while(d <= f){
+    var w = pesoDiaProjecao(d);
+    if(w > 0){ soma += w; ultimo = new Date(d); }
+    var iso = isoDiaProj(d);
+    PERIODOS_ESPECIAIS_PROJECAO.forEach(function(p){
+      if(p.rotulo && iso >= p.de && iso <= p.ate && rotulos.indexOf(p.rotulo) < 0) rotulos.push(p.rotulo);
+    });
+    d.setDate(d.getDate()+1);
+  }
+  return {soma: soma, ultimo: ultimo, rotulos: rotulos};
+}
+
 // Ritmo de ações realizadas (denominador do M2: atendimentos individuais, atividades coletivas
-// e reuniões) por dia no quadrimestre, até a data do último registro na planilha. A Meta do M2
-// usa isso para projetar as ações que ainda vão acontecer até o fim do mês/quadrimestre: elas
+// e reuniões) por dia de atendimento no quadrimestre, até a data do último registro na planilha.
+// A Meta do M2 usa isso para projetar as ações que ainda vão acontecer até o fim do mês: elas
 // entram no denominador e diluem o M2, então o "faltam X compartilhadas" já sai contando com elas.
-// Quadrimestre com menos de 21 dias de dados: usa os últimos 120 dias. null = sem como projetar.
+// Dias de atendimento e carga horária seguem o calendário acima. Quadrimestre com menos de 21
+// dias de dados: usa os últimos 120 dias. null = sem como projetar.
 function projecaoAcoesM2(){
   if(!latestWb) return null;
   var hoje = new Date();
@@ -881,15 +932,24 @@ function projecaoAcoesM2(){
   var meses = mesesDosQuadsSelecionadosUniao();
   if(!meses.length) return null;
   var inicio = new Date(meses[0].getFullYear(), meses[0].getMonth(), 1, 0,0,0,0);
-  var dias = Math.round((base - inicio)/86400000);
-  if(dias < 21){
-    dias = 120;
+  if(Math.round((base - inicio)/86400000) < 21){
     inicio = new Date(base.getFullYear(), base.getMonth(), base.getDate() - 119, 0,0,0,0);
   }
+  var passado = diasEquivalentes(inicio, base);
   var r = calcularIndicadoresDoPeriodo(latestWb, {inicio: inicio, fim: base});
   var total = r && r.data ? Number(r.data.denominadorM2) : 0;
-  if(!(total > 0) || !(dias > 0)) return null;
-  return {porDia: total/dias, base: base, inicio: inicio, dias: dias, total: total};
+  if(!(total > 0) || !(passado.soma > 0)) return null;
+  var porDia = total/passado.soma; // ações por dia de atendimento de 8 h
+  return {
+    porDia: porDia, base: base, inicio: inicio, total: total,
+    // Ações previstas do dia seguinte ao último registro até `fim`, pelo calendário de atendimento.
+    projetarAte: function(fim){
+      var amanha = new Date(base.getFullYear(), base.getMonth(), base.getDate()+1);
+      if(!(fim instanceof Date) || isNaN(fim) || fim < amanha) return {extra: 0, ate: null, rotulos: []};
+      var fut = diasEquivalentes(amanha, fim);
+      return {extra: Math.round(porDia * fut.soma), ate: fut.ultimo, rotulos: fut.rotulos, diasEq: fut.soma};
+    }
+  };
 }
 
 function janelasInfoDeMeses(meses, jaMeses, jaJanelas){

@@ -2694,31 +2694,33 @@ export function calcularMetasQuadrimestre(numerador, denominador, thresholds, un
   // ainda aberta até o fim do seu mês, então o que falta já conta com essa diluição — e não só
   // com o denominador de hoje. Mês fechado fica como está.
   var proj = (isM2 && opcoes && opcoes.projecao && opcoes.projecao.porDia > 0 && opcoes.projecao.base) ? opcoes.projecao : null;
+  // {extra, ate, rotulos}: ações previstas até `fim`. Com proj.projetarAte (calendário de
+  // atendimento: dias úteis, horário reduzido, recesso), usa ele; senão, dias corridos.
   function extraAte(fim){
-    if(!proj || !(fim instanceof Date) || isNaN(fim)) return 0;
+    if(!proj || !(fim instanceof Date) || isNaN(fim)) return {extra: 0, ate: null, rotulos: []};
+    if(typeof proj.projetarAte === 'function') return proj.projetarAte(fim);
     var d0 = new Date(proj.base.getFullYear(), proj.base.getMonth(), proj.base.getDate());
     var d1 = new Date(fim.getFullYear(), fim.getMonth(), fim.getDate());
     var dias = Math.round((d1 - d0)/86400000);
-    return dias > 0 ? Math.round(proj.porDia * dias) : 0;
+    return {extra: dias > 0 ? Math.round(proj.porDia * dias) : 0, ate: fim, rotulos: []};
   }
   var projecaoInfo = null;
   if(proj){
     if(janelas){
-      var maiorExtra = 0, ateData = null;
+      var maior = null;
       janelas = janelas.map(function(j){
         if(j.fechado || !(j.dt instanceof Date)) return j;
-        var fimMes = new Date(j.dt.getFullYear(), j.dt.getMonth()+1, 0);
-        var ex = extraAte(fimMes);
-        if(ex > maiorExtra){ maiorExtra = ex; ateData = fimMes; }
-        return ex > 0 ? Object.assign({}, j, {den: j.den + ex, extraProjetado: ex}) : j;
+        var r = extraAte(new Date(j.dt.getFullYear(), j.dt.getMonth()+1, 0));
+        if(r.extra > 0 && (!maior || r.extra > maior.extra)) maior = r;
+        return r.extra > 0 ? Object.assign({}, j, {den: j.den + r.extra, extraProjetado: r.extra}) : j;
       });
-      if(maiorExtra > 0) projecaoInfo = {extra: maiorExtra, ate: ateData};
+      if(maior) projecaoInfo = maior;
     } else {
       var fimP = (opcoes.fimPeriodo instanceof Date && !isNaN(opcoes.fimPeriodo)) ? opcoes.fimPeriodo : fimQuad;
-      var ex1 = extraAte(fimP);
-      if(ex1 > 0){ denominador = (denominador||0) + ex1; projecaoInfo = {extra: ex1, ate: fimP}; }
+      var r1 = extraAte(fimP);
+      if(r1.extra > 0){ denominador = (denominador||0) + r1.extra; projecaoInfo = r1; }
     }
-    if(projecaoInfo){ projecaoInfo.porDia = proj.porDia; projecaoInfo.base = proj.base; }
+    if(projecaoInfo){ projecaoInfo = Object.assign({}, projecaoInfo, {porDia: proj.porDia, base: proj.base}); }
   }
   // Quanto falta para o resultado ficar ACIMA de `valor` (fração no M2, razão no M1).
   function faltaPara(valor){
@@ -2790,8 +2792,10 @@ function projecaoMetaHTML(cardsCfg, cls){
   var p = cardsCfg && cardsCfg.projecao;
   if(!p || !(p.extra > 0)) return '';
   return '<p class="'+cls+'" title="Ações realizadas por dia no quadrimestre (atendimentos individuais, atividades coletivas e reuniões), até '+fmtBRDate(p.base)+', data do último registro. Elas entram no denominador do M2.">'
-    + '📈 Já conta com <b>+'+fmtInt(p.extra)+'</b> ações realizadas previstas até '+fmtBRDate(p.ate)
-    + ' (ritmo do quadrimestre: '+fmtDecMeta(p.porDia)+' por dia). Elas aumentam o denominador e baixam o M2, por isso o que falta já inclui essa diferença.</p>';
+    + '📈 Já conta com <b>+'+fmtInt(p.extra)+'</b> ações realizadas previstas até '+(p.ate ? fmtBRDate(p.ate) : 'o fim do período')
+    + ' (ritmo do quadrimestre: '+fmtDecMeta(p.porDia)+' por dia de atendimento'
+    + (p.rotulos && p.rotulos.length ? '; '+p.rotulos.map(escapeHtml).join('; ') : '')
+    + '). Elas aumentam o denominador e baixam o M2, por isso o que falta já inclui essa diferença.</p>';
 }
 
 // Linha da margem segura nos cards de meta. Vazia quando a faixa não tem margem definida.
