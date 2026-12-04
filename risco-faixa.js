@@ -26,6 +26,7 @@ function arred2(v){ return Math.round(v * 100 + 1e-9) / 100; }
 
 function fmtInt(v){ return Number(v).toLocaleString('pt-BR'); }
 function fmtDec(v, d){ return Number(v).toLocaleString('pt-BR', {minimumFractionDigits: d, maximumFractionDigits: d}); }
+function dataBR(d){ return ('0'+d.getDate()).slice(-2) + '/' + ('0'+(d.getMonth()+1)).slice(-2) + '/' + d.getFullYear(); }
 function esc(s){ return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 
 // Menor n >= 1 em que a faixa cai (valorDe(n) <= limite). null se nunca cair.
@@ -97,20 +98,38 @@ export function simularRiscoFaixa(tipo, num, den, bands, detalhe){
     ].filter(function(c){ return c.v != null && c.v > 0; });
     res.composicao = comp.map(function(c){ return {rotulo: c.rotulo, n: c.v, pctBase: c.v / den}; });
 
-    var alvo2 = limite + COLCHAO.m2;
-    var conv = menorNQueAtinge(function(n){ return ((num + n) / den) * 100; }, alvo2);
-    var novas = menorNQueAtinge(function(n){ return ((num + n) / (den + n)) * 100; }, alvo2);
+    // Mesma conta do card "Meta do quadrimestre": as ações previstas até o fim do período
+    // (detalhe.projecao, ritmo do quadrimestre no calendário de atendimento) entram no
+    // denominador, e o alvo é a margem segura da faixa no card (Ótimo 5,20%, Bom 2,75%).
+    var proj = detalhe.projecao && detalhe.projecao.extra > 0 ? detalhe.projecao : null;
+    var extra = proj ? proj.extra : 0;
+    var cardMeta = null;
+    (detalhe.metaCards || []).forEach(function(c){
+      if(!c || !c.seguro) return;
+      var v = c.seguro.valor * 100;
+      if(v > limite + 1e-9 && v - limite <= 0.5 + 1e-9 && (!cardMeta || v < cardMeta.seguro.valor * 100)) cardMeta = c;
+    });
+    var alvo2 = cardMeta ? cardMeta.seguro.valor * 100 : limite + COLCHAO.m2;
+    res.colchao = alvo2 - limite;
+    var conv = cardMeta ? cardMeta.seguro.faltam
+      : menorNQueAtinge(function(n){ return ((num + n) / (den + extra)) * 100; }, alvo2);
+    var novas = (cardMeta && typeof detalhe.novasPara === 'function') ? detalhe.novasPara(alvo2) : null;
+    if(novas == null) novas = menorNQueAtinge(function(n){ return ((num + n) / (den + extra + n)) * 100; }, alvo2);
+    if(proj) res.projecao = {extra: extra, ate: proj.ate, m2Projetado: (num / (den + extra)) * 100};
     var proporcao = Math.ceil(100 / limite);
+    if(proj){
+      res.sugestoes.push('<b>Projeção até ' + (proj.ate ? dataBR(proj.ate) : 'o fim do período') + '</b>: estão previstas cerca de <b>' + fmtInt(extra) + ' ações</b> no ritmo do quadrimestre (mesma projeção do card Meta do quadrimestre). Se todas forem específicas, o M2 cai para cerca de <b>' + fmtDec(res.projecao.m2Projetado, 2) + '%</b>. Os números abaixo já contam com elas.');
+    }
     res.sugestoes.push('Mantenha a proporção: <b>pelo menos 1 em cada ' + fmtInt(proporcao) + ' ações novas</b> deve ser compartilhada — cada atividade coletiva, atendimento ou reunião específica entra no denominador e não no numerador.');
     if(detalhe.acEsp > 0) res.sugestoes.push('<b>Atividades coletivas específicas</b> (' + fmtInt(detalhe.acEsp) + ' hoje): sempre que houver outro profissional (CNS diferente, ao menos 1 da eMulti), registre-o como secundário — a atividade passa a compartilhada e soma no numerador sem aumentar o denominador. Atividades 04–07 podem ser planejadas já com 2 profissionais.');
     if(detalhe.reunEsp > 0) res.sugestoes.push('<b>Reuniões</b> (cód. 01, 02 e 03) só contam como compartilhadas com o tema <b>Discussão de Caso / PTS</b> (' + fmtInt(detalhe.reunEsp) + ' ainda sem esse tema). Se houve discussão de caso, marque o tema.');
     if(conv != null && conv > 0){
       var cand = (detalhe.acEsp || 0) + (detalhe.reunEsp || 0);
-      var t = 'Para ganhar um colchão de ' + fmtDec(COLCHAO.m2, 2) + ' p.p. (chegar a ' + fmtDec(alvo2, 2) + '%), é preciso <b>' + fmtInt(conv) + ' ações a mais contadas como compartilhadas</b>. ';
+      var t = 'Para ganhar um colchão de ' + fmtDec(res.colchao, 2) + ' p.p. (chegar a ' + fmtDec(alvo2, 2) + '%' + (proj ? ' no fim do período' : '') + '), é preciso <b>' + fmtInt(conv) + (conv === 1 ? ' ação a mais contada como compartilhada' : ' ações a mais contadas como compartilhadas') + '</b>' + (proj ? ', já contando com as ' + fmtInt(extra) + ' ações previstas' : '') + '. ';
       t += 'Comece pelas atividades e reuniões marcadas como <b>Específica</b>: na aba M2, na lista <i>Resumo Atividade Coletiva</i>, filtre a coluna <b>AÇÃO M2</b> por Específica e abra <b>Detalhes</b> para ver o motivo; na lista <i>Resumo Reuniões</i>, confira a coluna de temas. ';
       if(cand > 0) t += 'Hoje há ' + fmtInt(cand) + ' (' + fmtInt(detalhe.acEsp || 0) + ' atividades coletivas e ' + fmtInt(detalhe.reunEsp || 0) + ' reuniões) para revisar. ';
       t += 'Em cada uma, confirme se havia outro profissional: se sim, registre-o como secundário (CNS diferente) ou, nas reuniões, marque o tema Discussão de Caso/PTS, e finalize o registro no PEC. <b>Atenção: a correção só é possível em até 24 horas</b>; ao abrir o painel, um aviso mostra o que ainda está no prazo.';
-      if(novas != null) t += ' Outra forma de chegar lá: ' + fmtInt(novas) + ' novas ações compartilhadas.';
+      if(novas != null && novas > 0) t += ' Outra forma de chegar lá: ' + fmtInt(novas) + (novas === 1 ? ' nova ação compartilhada' : ' novas ações compartilhadas') + (proj ? ' além das previstas.' : '.');
       res.sugestoes.push(t);
     }
     res.sugestoes.push('Cada <b>atendimento individual</b> novo da eMulti entra como específico, a menos que 2 profissionais (CNS diferentes) o registrem juntos. Se o objetivo é subir o M1, prefira retornos em conjunto: ajudam os dois indicadores.');
@@ -140,7 +159,8 @@ function contextoIA(r){
     valor: Number(r.valor.toFixed(4)), limite: r.limite, margem: Number(r.margem.toFixed(4)),
     faixaAtual: r.faixaAtual, faixaAbaixo: r.faixaAbaixo,
     numerador: r.num, denominador: r.den,
-    colchaoSugerido: COLCHAO[r.tipo],
+    colchaoSugerido: r.colchao != null ? Number(r.colchao.toFixed(2)) : COLCHAO[r.tipo],
+    projecao: r.projecao ? {acoesPrevistas: r.projecao.extra, ate: r.projecao.ate ? dataBR(r.projecao.ate) : null, m2ProjetadoSemNovasCompartilhadas: Number(r.projecao.m2Projetado.toFixed(2))} : null,
     cenarios: r.cenarios.map(function(c){ return {rotulo: c.rotulo, quantidade: c.n, unidade: c.unidade, pctBase: c.pctBase}; }),
     composicaoDenominador: (r.composicao || []).map(function(c){ return {rotulo: c.rotulo, quantidade: c.n, pctDenominador: c.pctBase}; }),
     sugestoesFixas: r.sugestoes.map(semTags)
@@ -168,7 +188,7 @@ function dadosParaIA(r){
     pedido: 'O indicador está ' + fmtDec(r.margem, 2) + un + ' acima do limite da faixa ' + r.faixaAtual + ' (> ' + fmtDec(r.limite, 2) + un + ') e cairia para ' + r.faixaAbaixo + '. '
       + 'Gere de 3 a 5 ações NOVAS, específicas e quantificadas para NÃO perder a faixa, priorizadas por impacto, usando os cenários e a composição abaixo. '
       + 'Não repita as sugestões fixas. Correções no PEC só são possíveis em até 24 horas. Responda em português, no formato de prioridades, com ações curtas.',
-    simulacao: {numerador: c.numerador, denominador: c.denominador, colchaoSugerido: c.colchaoSugerido, cenarios: c.cenarios, composicaoDenominador: c.composicaoDenominador},
+    simulacao: {numerador: c.numerador, denominador: c.denominador, colchaoSugerido: c.colchaoSugerido, projecao: c.projecao, cenarios: c.cenarios, composicaoDenominador: c.composicaoDenominador},
     sugestoesFixasJaExibidas: c.sugestoesFixas
   }];
 }

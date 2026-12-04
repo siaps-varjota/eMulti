@@ -5,7 +5,7 @@
 // ======================================================================
 
 import { colPendencias, pendenciaExcluiDoCalculo, pessoasExcluidasPorPendencia, filtrarLinhasPorPendencia, unidadesDisponiveisDasAbas, definirUnidadesSelecionadas, unidadesDasEquipesAtuais, filtrarLinhasPorUnidade, equipeColIndex, colRespParticipantes, nomeEhDaEmultiDasEquipes, nomeEhDaEmultiSelecionada, linhaEntraNaEmulti, anexarMensalNaSerie, CLASS_BANDS_M1, CLASS_BANDS_M1_OV, CLASS_BANDS_M2, CLASS_BANDS_M2_OV, CLASS_BANDS_NOTA_OV, CLASS_PILL_HEX, EQUIPES, JANELA_MESES, LEGEND_M1, LEGEND_M2, OV_LEGEND_M1, OV_LEGEND_M2, OV_LEGEND_NOTA, STORAGE_AVAILABLE, STORAGE_KEY, TREND_MESES, TREND_SEMANAS, anchorMonthDate, animateGauges, anoMs, calcularIndicadoresDoPeriodo, calcularJanelaComOverride, calcularJanelaPeriodo, calcularSerieSemanal, calcularSerieTendencia, classificarDesempenho, classificarM1, classificarM2, colIndex, compCardHeaderHTML, createMultiSelect, criarLigacaoAtividades, criarFiltroResponsavelEmulti, projecaoMesFuturo, escapeHtml, estadoApp, fetchAllSheets, fetchSheetsPorNome, listSheetNames, fetchAtualizacaoSafe, fetchOfficialOverridesSafe, fetchProfissionaisSafe, filtrarLinhasPorEquipe, filtrarAtividadesColetivasPorEquipe, fmtBRDate, fmtDate, fmtDec, fmtInt, init_nucleo_config, init_nucleo_dados, init_nucleo_listas_estado, init_nucleo_periodos, init_nucleo_popovers, init_visual_gauge, init_visual_painel_kpi, isMesFuturo, labelQuadsSelecionados, m1ListNames, m2ListNames, mediaDeMeses, mesMs, mesesDosQuadsSelecionadosUniao, mesesElapsedDosQuadsSelecionadosUniao, monthOptionValue, monthShortLabel, normalizeText, parseBRDate, parseCsv, periodoMesUnico, pillHex, populateAnoQuadSelects, profissionaisRoster, quadCode, quadKeyOfDate, quadShortLabel, quadMs, refMonthLabel, sheetToRows, suffixedName, temaEhDiscussaoCasoPts, tipoEhReuniao, toInt, valoresUnicosOrdenados, withinPeriod , mostrarAtualizando, esconderAtualizando, depoisDoDesenho } from './nucleo.js';
-import { renderFluxoPacientes, ovMesesHTML, M1_META_THRESHOLDS, M2_META_THRESHOLDS, calcularAnalises, calcularMetasQuadrimestre, calcularPerformanceProfissionais, calcularQuadrimestreAnterior, init_abas_analises_calculo, init_abas_analises_render, init_abas_m1_m2, init_abas_profissionais, ipGaugeCardHTML, ipReadingHTML, metaQuadrimestreHTML, metaQuadrimestreMiniHTML, overviewCardHTML, populateSheetsCache, profListaAtual, renderAnalises, renderPerformanceProfissionais, setupPreliminarToggle, setupTrendInteractivity, sparkline, stackbar } from './abas.js';
+import { faltaMediaJanelas, renderFluxoPacientes, ovMesesHTML, M1_META_THRESHOLDS, M2_META_THRESHOLDS, calcularAnalises, calcularMetasQuadrimestre, calcularPerformanceProfissionais, calcularQuadrimestreAnterior, init_abas_analises_calculo, init_abas_analises_render, init_abas_m1_m2, init_abas_profissionais, ipGaugeCardHTML, ipReadingHTML, metaQuadrimestreHTML, metaQuadrimestreMiniHTML, overviewCardHTML, populateSheetsCache, profListaAtual, renderAnalises, renderPerformanceProfissionais, setupPreliminarToggle, setupTrendInteractivity, sparkline, stackbar } from './abas.js';
 import { comumComSiaps, gerarPdfDivergenciaOficial, init_listas_atividade_coletiva, pessoasAtendidasParaMeses, renderListsSection } from './listas.js';
 import { riscoFaixaHTML, simularRiscoFaixa } from './risco-faixa.js';
 import { avisoPrazoRegistro } from './aviso-prazo.js';
@@ -264,7 +264,16 @@ function renderDashboardInterno(record, serieTendencia, performanceProfissionais
     metaQuadrimestreMiniHTML(denM2Gauge, 'ações realizadas', metaM2.cards, metaM2.preliminar, d.mesesProjecaoLabel);
   document.getElementById('readingM2').innerHTML =
     ipReadingHTML('Leitura do M2', d.m2, d.classificacaoM2, quadAnterior.m2, 2, '%', CLASS_BANDS_M2, 'de ações compartilhadas', metaM2.cards.somaDen)
-    + riscoFaixaHTML('m2', numM2Gauge, denM2Gauge, CLASS_BANDS_M2, '%', {atendEsp: denM2Parts[0].value, acEsp: denM2Parts[2].value, reunEsp: denM2Parts[4].value});
+    + riscoFaixaHTML('m2', numM2Gauge, denM2Gauge, CLASS_BANDS_M2, '%', {atendEsp: denM2Parts[0].value, acEsp: denM2Parts[2].value, reunEsp: denM2Parts[4].value,
+      projecao: metaM2.cards.projecao || null, metaCards: metaM2.cards,
+      // Novas ações compartilhadas (somam no numerador E no denominador) para a média das janelas
+      // do M2 chegar em alvoPct — mesma base do card de meta (janelas já com a projeção).
+      novasPara: function(alvoPct){
+        var sd = metaM2.cards.somaDen;
+        if(!sd || !sd.janelas || sd.janelas.length < 2) return null;
+        var r = faltaMediaJanelas(sd.janelas, alvoPct + 0.005, true, true);
+        return r ? r.faltam : null;
+      }});
   renderListasDaAba('listsM2', m2ListNames());
   // Aviso ao abrir: ações específicas ainda dentro do prazo de 24 h pra corrigir no PEC.
   try{ avisoPrazoRegistro({m2EmRisco: !!simularRiscoFaixa('m2', numM2Gauge, denM2Gauge, CLASS_BANDS_M2)}); }catch(e){ console.warn('[aviso prazo]', e); }
