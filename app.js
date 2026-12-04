@@ -189,7 +189,8 @@ function renderDashboardInterno(record, serieTendencia, performanceProfissionais
   // (Calculada antes dos cards: a Evolução mostra quanto falta pra próxima meta.) ----
   var metaM1 = calcularMetasQuadrimestre(numM1Gauge, denM1Gauge, M1_META_THRESHOLDS, 'atendimentos',
     'atendimentos (retornos) de pessoas que foram atendidas nos últimos 4 meses', {janelas: d.janelasM1});
-  var metaM2 = calcularMetasQuadrimestre(numM2Gauge, denM2Gauge, M2_META_THRESHOLDS, 'ações', undefined, {somaNoDenominador:true, janelas: d.janelasM2});
+  var metaM2 = calcularMetasQuadrimestre(numM2Gauge, denM2Gauge, M2_META_THRESHOLDS, 'ações', undefined, {somaNoDenominador:true, janelas: d.janelasM2,
+    projecao: projecaoAcoesM2(), fimPeriodo: record.periodo ? parseBRDate(record.periodo.fim) : null});
 
   // ---- Visão geral: 3 cards no modelo "ícone + anel + evolução" ----
   var quadAnterior = calcularQuadrimestreAnterior();
@@ -855,6 +856,42 @@ function periodoEfetivoAtual(){
 
 // Janela oficial de cada mês de `meses` + rótulo curto ("Out") + se o mês já fechou.
 // Reaproveita as janelas já calculadas (`jaMeses`/`jaJanelas`) e calcula só as que faltam.
+// Ritmo de ações realizadas (denominador do M2: atendimentos individuais, atividades coletivas
+// e reuniões) por dia no quadrimestre, até a data do último registro na planilha. A Meta do M2
+// usa isso para projetar as ações que ainda vão acontecer até o fim do mês/quadrimestre: elas
+// entram no denominador e diluem o M2, então o "faltam X compartilhadas" já sai contando com elas.
+// Quadrimestre com menos de 21 dias de dados: usa os últimos 120 dias. null = sem como projetar.
+function projecaoAcoesM2(){
+  if(!latestWb) return null;
+  var hoje = new Date();
+  var fimHoje = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate(), 23,59,59,999);
+  // Data do último registro (a planilha costuma ter alguns dias de atraso em relação a hoje).
+  var base = null;
+  var ws = latestWb.Sheets[suffixedName("Atendimentos")];
+  var rows = ws ? sheetToRows(ws) : [];
+  var iData = rows.length ? colIndex(rows[0], "data_hora") : -1;
+  if(iData >= 0){
+    rows.slice(1).forEach(function(r){
+      var dt = parseBRDate(r[iData]);
+      if(dt && dt <= fimHoje && (!base || dt > base)) base = dt;
+    });
+  }
+  if(!base) base = hoje;
+  base = new Date(base.getFullYear(), base.getMonth(), base.getDate(), 23,59,59,999);
+  var meses = mesesDosQuadsSelecionadosUniao();
+  if(!meses.length) return null;
+  var inicio = new Date(meses[0].getFullYear(), meses[0].getMonth(), 1, 0,0,0,0);
+  var dias = Math.round((base - inicio)/86400000);
+  if(dias < 21){
+    dias = 120;
+    inicio = new Date(base.getFullYear(), base.getMonth(), base.getDate() - 119, 0,0,0,0);
+  }
+  var r = calcularIndicadoresDoPeriodo(latestWb, {inicio: inicio, fim: base});
+  var total = r && r.data ? Number(r.data.denominadorM2) : 0;
+  if(!(total > 0) || !(dias > 0)) return null;
+  return {porDia: total/dias, base: base, inicio: inicio, dias: dias, total: total};
+}
+
 function janelasInfoDeMeses(meses, jaMeses, jaJanelas){
   var cache = {};
   jaMeses.forEach(function(m, i){ cache[monthOptionValue(m)] = jaJanelas[i]; });
