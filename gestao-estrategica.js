@@ -449,6 +449,7 @@ function calcDiario(eqs, prof) {
         x.pessoas.forEach(function (p) { somaJ += pes[p] || 0; if ((pes[p] || 0) > (x.cont[p] || 0)) retorno++; });
         dias.push({ d: d, num1: x.num1, den1: x.pessoas.length, at: x.at, part: x.part,
           m1: x.pessoas.length ? somaJ / x.pessoas.length : null, somaJ: somaJ, retorno: retorno,
+          novos: x.pessoas.length ? x.pessoas.length - retorno : null,
           num2: x.num2, den2: x.den2, m2: x.den2 ? x.num2 / x.den2 * 100 : null,
           num1j: n1, den1j: den1j, m1j: den1j ? n1 / den1j : null, num2j: n2, den2j: d2, m2j: d2 ? n2 / d2 * 100 : null });
       }
@@ -456,7 +457,59 @@ function calcDiario(eqs, prof) {
     });
   });
 }
+function pillsDiario() {
+  var op = [['M1', 'Taxa de retorno por dia (janela do M1)'], ['NV', 'Taxa de entrada por dia (pacientes novos)'], ['M2', 'Ações compartilhadas por dia (M2)']];
+  return '<div class="ge-chips">' + op.map(function (o) { return '<button type="button" class="ge-chip" data-ge-cep-dia="' + o[0] + '" aria-pressed="' + (st.cepDiaInd === o[0]) + '">' + o[1] + '</button>'; }).join('') + '</div>';
+}
+// Taxa de entrada: pessoas atendidas no dia SEM nenhum outro atendimento na janela de 4 meses
+// antes daquele dia (entram no denominador do M1 naquele dia).
+function htmlEntrada() {
+  var dias = calcDiario(st.equipes, st.cepProf);
+  var com = dias.filter(function (x) { return x.novos != null; });
+  var quem = st.cepProf ? nomeCurto(st.cepProf) : (st.equipes.length === EQUIPES.length ? 'eMultis' : st.equipes.map(function (e) { return e.label; }).join(' + '));
+  var totN = com.reduce(function (a, x) { return a + x.novos; }, 0), totP = com.reduce(function (a, x) { return a + x.den1; }, 0);
+  var med = com.length ? totN / com.length : null, pct = totP ? totN / totP * 100 : null;
+  var melhor = com.slice().sort(function (a, b) { return b.novos - a.novos; })[0];
+  var ult = dias.filter(function (x) { return x.den1j; }).pop();
+  var titulo = !com.length ? quem + ': nenhum atendimento no quadrimestre'
+    : quem + ': taxa de entrada de ' + fmt(med, 1) + ' paciente' + (med >= 1.95 ? 's' : '') + ' novo' + (med >= 1.95 ? 's' : '') + ' por dia (' + fmt(pct, 0) + '% das pessoas atendidas em cada dia)'
+      + (ult ? '; na janela até ' + brData(ult.d) + ' são ' + fmtInt(ult.den1j) + ' pessoas, o denominador do M1' : '');
+  return '<h3 class="ge-achado ge-achado-2">' + escapeHtml(titulo) + '</h3>' + pillsDiario()
+    + '<div class="ge-kpis"><div><span>Taxa de entrada (novos por dia)</span><b>' + (med == null ? '—' : fmt(med, 1)) + '</b></div>'
+    + '<div><span>Pessoas do dia que eram novas</span><b>' + (pct == null ? '—' : fmt(pct, 0) + '%') + '</b></div>'
+    + '<div><span>Dia com mais entradas</span><b>' + (melhor ? fmtInt(melhor.novos) + ' <small style="font-size:13px;font-weight:500">(' + brData(melhor.d) + ')</small>' : '—') + '</b></div>'
+    + '<div><span>Pacientes novos no quadrimestre</span><b>' + fmtInt(totN) + '</b></div></div>'
+    + '<div class="ge-fig" style="height:320px"><canvas id="geDiaChart"></canvas></div>'
+    + '<p class="ge-nota">Barras: pacientes novos na janela em cada dia = pessoas atendidas no dia que não tinham nenhum outro atendimento (individual ou participação em coletiva) nos 4 meses anteriores. Linha: média móvel dos últimos 5 dias com registro. '
+    + 'Cada paciente novo entra no denominador do M1: para o M1 ficar acima de 3, cada um precisa somar mais de 3 atendimentos na janela. Entrada alta com retorno baixo derruba o M1; entrada baixa por muito tempo esvazia a janela. '
+    + 'Valores calculados pela planilha. Fins de semana sem registro ficam de fora.</p>';
+}
+function desenharEntrada(cv) {
+  var dias = calcDiario(st.equipes, st.cepProf);
+  var mm = dias.map(function (x, i) {
+    var v = []; for (var k = i; k >= 0 && v.length < 5; k--) if (dias[k].novos != null) v.push(dias[k].novos);
+    return x.novos == null || !v.length ? null : +(v.reduce(function (a, b) { return a + b; }, 0) / v.length).toFixed(2);
+  });
+  st.charts.push(new Chart(cv.getContext('2d'), {
+    type: 'bar',
+    data: { labels: dias.map(function (x) { return brData(x.d); }), datasets: [
+      { type: 'bar', label: 'Pacientes novos no dia', data: dias.map(function (x) { return x.novos; }), backgroundColor: 'rgba(198,138,61,.45)', borderRadius: 3, order: 2 },
+      { type: 'line', label: 'Média móvel (5 dias com registro)', data: mm, borderColor: '#13241F', borderWidth: 2, pointRadius: 0, tension: 0.25, spanGaps: true, order: 1 }
+    ] },
+    options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: {
+        title: function (it) { var x = dias[it[0].dataIndex]; return ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'][x.d.getDay()] + ' ' + brData(x.d); },
+        label: function (it) {
+          var x = dias[it.dataIndex];
+          if (it.datasetIndex === 1) return it.raw == null ? null : 'Média móvel: ' + fmt(it.raw, 1) + ' novos por dia';
+          if (x.novos == null) return 'Sem atendimento';
+          return 'Novos no dia: ' + fmtInt(x.novos) + ' de ' + fmtInt(x.den1) + ' pessoas (' + fmt(x.novos / x.den1 * 100, 0) + '%); ' + fmtInt(x.retorno) + ' retorno' + (x.retorno === 1 ? '' : 's');
+        } } } },
+      scales: { x: { ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 12 } }, y: { beginAtZero: true, ticks: { precision: 0 }, title: { display: true, text: 'pacientes novos' } } } }
+  }));
+}
 function htmlDiario() {
+  if (st.cepDiaInd === 'NV') return htmlEntrada();
   var M1 = st.cepDiaInd === 'M1';
   var dias = calcDiario(st.equipes, st.cepProf);
   var chave = M1 ? 'm1' : 'm2', dec = M1 ? 2 : 1, un = M1 ? '' : '%';
@@ -473,9 +526,7 @@ function htmlDiario() {
       + (M1 ? '; taxa média de retorno por dia: ' + fmt(med, 2) + ' atendimentos na janela por pessoa atendida no dia'
             : '; em média, ' + fmt(med, 1) + '% das ações de cada dia foram compartilhadas');
   }
-  return '<h3 class="ge-achado ge-achado-2">' + escapeHtml(titulo) + '</h3>'
-    + '<div class="ge-chips"><button type="button" class="ge-chip" data-ge-cep-dia="M1" aria-pressed="' + M1 + '">Taxa de retorno por dia (janela do M1)</button>'
-    + '<button type="button" class="ge-chip" data-ge-cep-dia="M2" aria-pressed="' + !M1 + '">Ações compartilhadas por dia (M2)</button></div>'
+  return '<h3 class="ge-achado ge-achado-2">' + escapeHtml(titulo) + '</h3>' + pillsDiario()
     + '<div class="ge-kpis"><div><span>' + (M1 ? 'Taxa média de retorno' : 'Média diária') + '</span><b>' + (med == null ? '—' : fmt(med, dec) + un) + '</b></div>'
     + '<div><span>Melhor dia</span><b>' + (melhor ? fmt(melhor[chave], dec) + un + ' <small style="font-size:13px;font-weight:500">(' + brData(melhor.d) + ')</small>' : '—') + '</b></div>'
     + '<div><span>Dias com registro</span><b>' + com.length + '</b></div>'
@@ -491,6 +542,7 @@ function htmlDiario() {
 function desenharDiario() {
   var cv = el('geDiaChart');
   if (!cv || typeof Chart === 'undefined') return;
+  if (st.cepDiaInd === 'NV') { desenharEntrada(cv); return; }
   var M1 = st.cepDiaInd === 'M1', chave = M1 ? 'm1' : 'm2', dec = M1 ? 2 : 1, un = M1 ? '' : '%';
   var dias = calcDiario(st.equipes, st.cepProf);
   var r2 = function (v) { return v == null ? null : +v.toFixed(dec + 1); };
