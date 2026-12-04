@@ -488,8 +488,25 @@ export function linhaEntraNaEmulti(total, equipeCelula){
   return normalizeText(equipeCelula).indexOf("EMULTI") !== -1;
 }
 
+// A ligação depende só das linhas de Participantes, do cabeçalho do Resumo e do cadastro
+// de profissionais; o mesmo resultado é pedido dezenas de vezes por recálculo (cada mês,
+// janela e ponto da tendência). Guarda por identidade desses objetos: troca de equipe,
+// nova leitura da planilha ou novo cadastro geram arrays novos e invalidam sozinhos.
+var ligacaoCache = new WeakMap();
 export function criarLigacaoAtividades(partRows, racHeader, todasPartRows){
   if(!partRows || !partRows.length) return null;
+  var lista = ligacaoCache.get(partRows);
+  if(!lista){ lista = []; ligacaoCache.set(partRows, lista); }
+  for(var ci=0; ci<lista.length; ci++){
+    var c = lista[ci];
+    if(c.rac === racHeader && c.todas === todasPartRows && c.roster === profissionaisRoster) return c.res;
+  }
+  var res = criarLigacaoAtividadesSemCache(partRows, racHeader, todasPartRows);
+  lista.push({rac: racHeader, todas: todasPartRows, roster: profissionaisRoster, res: res});
+  if(lista.length > 8) lista.shift();
+  return res;
+}
+function criarLigacaoAtividadesSemCache(partRows, racHeader, todasPartRows){
   var partHeader = partRows[0];
   var calc = criarCalculadoraTotalProfEmulti(partHeader);
   if(!calc.disponivel) return null;
@@ -1161,6 +1178,40 @@ export function sheetToRows(ws){
 // Não existem abas separadas por equipe — cada linha da aba tem uma
 // coluna "equipe_unidade" (ou similar) que identifica a equipe. Aqui a
 // gente acha essa coluna e mantém só as linhas da equipe selecionada.
+// ---------- Indicador "Atualizando…" ----------
+// Os filtros (equipe, unidade, quadrimestre, mês) recalculam tudo no mesmo
+// processo da tela. Sem um respiro antes, o navegador não chega a desenhar
+// nada e a página parece travada. mostrarAtualizando() põe o aviso na tela;
+// depoisDoDesenho(fn) só roda fn depois que o aviso já foi pintado.
+var atualizandoTimer = null;
+export function mostrarAtualizando(txt){
+  var el = document.getElementById('painelAtualizando');
+  if(!el){
+    el = document.createElement('div');
+    el.id = 'painelAtualizando';
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    el.innerHTML = '<span class="pa-spin" aria-hidden="true"></span><span class="pa-txt"></span>';
+    document.body.appendChild(el);
+  }
+  el.querySelector('.pa-txt').textContent = txt || 'Atualizando…';
+  document.body.classList.add('painel-atualizando');
+  el.classList.add('on');
+  clearTimeout(atualizandoTimer);
+  atualizandoTimer = setTimeout(esconderAtualizando, 20000); // segurança: nunca fica preso
+}
+export function esconderAtualizando(){
+  clearTimeout(atualizandoTimer);
+  document.body.classList.remove('painel-atualizando');
+  var el = document.getElementById('painelAtualizando');
+  if(el) el.classList.remove('on');
+}
+export function depoisDoDesenho(fn){
+  requestAnimationFrame(function(){ setTimeout(function(){
+    try{ fn(); }catch(e){ esconderAtualizando(); throw e; }
+  }, 0); });
+}
+
 export function normalizeText(s){
   return String(s||"").toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
 }
@@ -1237,8 +1288,15 @@ export function filtrarLinhasPorPendencia(matrix, excl, nomeCol, dataCol){
 // sem acento) e, além disso, ignora espaços extras no começo/fim/meio
 // ("Maria  Silva " = "MARIA SILVA"). Usada pra comparar nomes de
 // Participantes Ativ. Coletiva com a aba PROFISSIONAIS.
+var nomeProfCache = new Map();
 export function normalizarNomeProf(s){
-  return normalizeText(limparNomeResponsavel(s)).replace(/\s+/g,' ').trim();
+  var k = s === undefined || s === null ? '' : String(s);
+  var v = nomeProfCache.get(k);
+  if(v !== undefined) return v;
+  v = normalizeText(limparNomeResponsavel(k)).replace(/\s+/g,' ').trim();
+  if(nomeProfCache.size > 50000) nomeProfCache.clear();
+  nomeProfCache.set(k, v);
+  return v;
 }
 
 // A coluna "Responsável" pode vir com um aviso entre parênteses no fim do nome, ex.:
@@ -1876,14 +1934,26 @@ export function parseCsv(text){
 // Datas nas abas brutas vêm como texto dd/mm/aaaa (é assim que o script
 // de extração grava). Também aceita aaaa-mm-dd como reforço, caso a
 // célula tenha sido digitada nesse formato.
+// As mesmas datas (texto) são lidas milhares de vezes por recálculo: guarda o
+// resultado (como número) e devolve sempre um Date novo, pra ninguém alterar o do cache.
+var dataBRCache = new Map();
 export function parseBRDate(raw){
   var s = String(raw||"").trim();
   if(!s) return null;
-  var m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
-  if(m) return new Date(+m[3], +m[2]-1, +m[1]);
-  m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-  if(m) return new Date(+m[1], +m[2]-1, +m[3]);
-  return null;
+  var ts = dataBRCache.get(s);
+  if(ts === undefined){
+    var d = null;
+    var m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    if(m) d = new Date(+m[3], +m[2]-1, +m[1]);
+    else {
+      m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+      if(m) d = new Date(+m[1], +m[2]-1, +m[3]);
+    }
+    ts = d ? d.getTime() : null;
+    if(dataBRCache.size > 100000) dataBRCache.clear();
+    dataBRCache.set(s, ts);
+  }
+  return ts === null ? null : new Date(ts);
 }
 
 export function fmtBRDate(d){
@@ -3077,7 +3147,8 @@ function recomputarQuadsSelecionados(){
   estadoApp.refMonthDates = []; // volta a mostrar a média do(s) quadrimestre(s) escolhido(s)
   estadoApp.mediaQuadCompleta = false;
   populateMonthSelectForQuad();
-  aplicarMesReferencia(false);
+  mostrarAtualizando('Atualizando o quadrimestre…');
+  depoisDoDesenho(function(){ aplicarMesReferencia(false); });
 }
 
 export function populateAnoQuadSelects(){
@@ -3134,7 +3205,8 @@ function populateMonthSelectForQuad(){
         }).sort(function(a,b){ return a-b; });
         selAnterior = estadoApp.mediaQuadCompleta ? [VAL_QUAD] : meses;
         mesMs.setSelected(selAnterior);
-        aplicarMesReferencia(false);
+        mostrarAtualizando('Atualizando o período…');
+        depoisDoDesenho(function(){ aplicarMesReferencia(false); });
       }
     });
   }

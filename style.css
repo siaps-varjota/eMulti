@@ -1806,3 +1806,13 @@ h1,h2,h3,.serif{font-optical-sizing:auto;}
 .meta-mini-safe{margin:6px 0 2px;}
 .mq-tier-safe.mq-safe-ok,.meta-mini-safe.mq-safe-ok{border-style:solid;background:#E6F4EC;}
 .mq-tier-safe .mq-tier-permes{color:#4B6B5E;}
+
+/* Indicador "Atualizando…" ao trocar filtros (equipe, unidade, quadrimestre, mês) */
+#painelAtualizando{position:fixed;top:14px;left:50%;transform:translate(-50%,-12px);z-index:10000;display:flex;align-items:center;gap:10px;
+  padding:10px 18px;border-radius:999px;background:#13241F;color:#fff;font:600 15px/1.2 Inter,system-ui,sans-serif;
+  box-shadow:0 8px 24px rgba(0,0,0,.22);opacity:0;pointer-events:none;transition:opacity .15s,transform .15s;}
+#painelAtualizando.on{opacity:1;transform:translate(-50%,0);}
+#painelAtualizando .pa-spin{width:16px;height:16px;border-radius:50%;border:2.5px solid rgba(255,255,255,.3);border-top-color:#fff;animation:paGira .7s linear infinite;}
+@keyframes paGira{to{transform:rotate(360deg);}}
+body.painel-atualizando .main{opacity:.55;transition:opacity .15s;cursor:progress;}
+body.painel-atualizando .main *{pointer-events:none;}
