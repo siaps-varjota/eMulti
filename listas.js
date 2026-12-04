@@ -309,6 +309,22 @@ export function colsProfissionaisParticipantes(headerRow){
 // envolvidos na atividade (não necessariamente o responsável) é da
 // eMulti — mesmo quando o responsável não é, a atividade ainda conta
 // como coletiva da eMulti (só não é "compartilhada").
+// Colunas "Data 1", "Data 2"… da lista Pessoas atendidas: no filtro por coluna viram UMA
+// opção só ("Data"), que procura a data em qualquer uma delas.
+var DATAS_FILTER_VALUE = 'datas_n';
+function colsDatasNumeradas(headerRow){
+  var out = [];
+  (headerRow || []).forEach(function(h, i){ if(/^Data \d+$/.test(String(h))) out.push(i); });
+  return out;
+}
+// Todas as datas da pessoa (inclusive as que passam das 10 colunas exibidas), quando a linha as traz.
+function datasDaLinhaLista(row, colIdxs){
+  var src = row && row.src;
+  if(src && src.todasDatas) return src.todasDatas;
+  return colIdxs.map(function(ci){ return row.t[ci]; });
+}
+function chaveDataBR(v){ var m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(v||'')); return m ? +(m[3]+m[2]+m[1]) : 0; }
+
 export function colsProfissionaisNumerados(headerRow){
   var nomes = ["profissional 1","profissional 2","profissional 3","profissional 4","profissional 5"];
   return nomes.map(function(n){ return colIndex(headerRow, n); }).filter(function(i){ return i>=0; });
@@ -1062,6 +1078,8 @@ export function pessoasAtendidasParaMeses(monthValues){
       for(var i=0;i<maxDatas;i++){
         row.push(p.datas[i] ? fmtBRDate(p.datas[i]) : "—");
       }
+      // Todas as datas (o filtro "Data" procura também nas que passam das 10 colunas).
+      row.todasDatas = p.datas.map(fmtBRDate);
       // Célula "Profissional" exibida na tela: SEMPRE um único nome — o
       // profissional responsável pelo evento mais recente da pessoa
       // (Atendimento ou Participação em Atividade Coletiva; ver
@@ -1446,8 +1464,12 @@ function renderListCard(name, containerId){
     // Nas colunas normais (índice numérico), pula "profissional 1" a
     // "profissional 5" — elas viram UMA opção só ("Profissional da
     // eMulti"), inserida na posição da primeira delas.
+    var idxsDatasNumeradas = colsDatasNumeradas(cached.headers);
     var colOptionsHtml = '<option value="">Filtrar por coluna…</option>'
       + cached.headers.map(function(h,i){
+        if(idxsDatasNumeradas.length > 1 && idxsDatasNumeradas.indexOf(i) !== -1){
+          return (i === idxsDatasNumeradas[0]) ? '<option value="'+DATAS_FILTER_VALUE+'">Data</option>' : '';
+        }
         if(idxsProfNumerados.indexOf(i) !== -1){
           return (i === idxsProfNumerados[0])
             ? '<option value="'+PROF_EMULTI_FILTER_VALUE+'">Profissional da eMulti</option>'
@@ -1731,10 +1753,12 @@ export function renderListsSection(containerId, names){
       var valWrap = pair.querySelector('.filter-val-ms');
       var isProfEmulti = colSelect && colSelect.value === PROF_EMULTI_FILTER_VALUE;
       var isAcaoM2 = colSelect && colSelect.value === ACAO_M2_FILTER_VALUE;
-      var colIdx = (colSelect && !isProfEmulti && !isAcaoM2 && colSelect.value !== '') ? parseInt(colSelect.value, 10) : null;
+      var isDatas = colSelect && colSelect.value === DATAS_FILTER_VALUE;
+      var colIdx = (colSelect && !isProfEmulti && !isAcaoM2 && !isDatas && colSelect.value !== '') ? parseInt(colSelect.value, 10) : null;
       var vals = (valWrap && valWrap._msInstance) ? valWrap._msInstance.getSelected() : [];
       if(!vals.length) return;
-      if(isProfEmulti){ activeFilters.push({profEmulti:true, colIdxs:idxsProfNumeradosFiltro, vals:vals}); }
+      if(isDatas){ activeFilters.push({datas:true, colIdxs:colsDatasNumeradas(cached ? cached.headers : []), vals:vals}); }
+      else if(isProfEmulti){ activeFilters.push({profEmulti:true, colIdxs:idxsProfNumeradosFiltro, vals:vals}); }
       // A célula do selo "AÇÃO M2" é sempre a primeira coluna acrescentada
       // depois das colunas originais da planilha (ver renderListCard) —
       // por isso a posição é sempre cached.headers.length, sem precisar
@@ -1769,6 +1793,10 @@ export function renderListsSection(containerId, names){
         matchesText = row.s.indexOf(term) !== -1;
       }
       var matchesCols = activeFilters.every(function(f){
+        if(f.datas){
+          // Bate se QUALQUER data da pessoa for uma das marcadas.
+          return datasDaLinhaLista(row, f.colIdxs).some(function(v){ return f.vals.indexOf(v) >= 0; });
+        }
         if(f.profEmulti){
           // Bate se QUALQUER uma das 5 colunas "profissional N" desta
           // linha tiver um dos nomes marcados no filtro.
@@ -1954,8 +1982,25 @@ export function renderListsSection(containerId, names){
       var cached = estadoApp.latestSheets[listName];
       var isProfEmulti = colSelect.value === PROF_EMULTI_FILTER_VALUE;
       var isAcaoM2 = colSelect.value === ACAO_M2_FILTER_VALUE;
-      var colIdx = (!isProfEmulti && !isAcaoM2 && colSelect.value !== '') ? parseInt(colSelect.value, 10) : null;
-      if(colIdx === null && !isProfEmulti && !isAcaoM2){
+      var isDatas = colSelect.value === DATAS_FILTER_VALUE;
+      var colIdx = (!isProfEmulti && !isAcaoM2 && !isDatas && colSelect.value !== '') ? parseInt(colSelect.value, 10) : null;
+      if(isDatas){
+        // Datas distintas de todas as colunas "Data N" (e das que passam da 10ª), da mais recente pra mais antiga.
+        var idxsDt = colsDatasNumeradas(cached ? cached.headers : []);
+        var seenDt = {}, valuesDt = [];
+        var mDt = listModel[card.getAttribute('data-state-key')];
+        (mDt ? mDt.rows : []).forEach(function(row){
+          datasDaLinhaLista(row, idxsDt).forEach(function(v){
+            v = String(v == null ? '' : v).trim();
+            if(!chaveDataBR(v) || seenDt[v]) return;
+            seenDt[v] = true; valuesDt.push(v);
+          });
+        });
+        valuesDt.sort(function(a,b){ return chaveDataBR(b) - chaveDataBR(a); });
+        msInst.setOptions(valuesDt.map(function(v){ return {value:v, label:v}; }));
+        msInst.setSelected([]);
+        valWrap.classList.remove('ms-disabled');
+      } else if(colIdx === null && !isProfEmulti && !isAcaoM2){
         msInst.setOptions([]);
         msInst.setSelected([]);
         valWrap.classList.add('ms-disabled');
