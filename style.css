@@ -1800,3 +1800,9 @@ h1,h2,h3,.serif{font-optical-sizing:auto;}
 #tabGestao .ge-tab-acoes td:nth-child(2){min-width:280px;line-height:1.4;}
 #tabGestao .ge-tab-acoes td:nth-child(4){min-width:110px;}
 #tabGestao .ge-tab td:first-child{white-space:normal;min-width:180px;}
+
+/* Margem segura nos cards de meta (M1/M2) */
+.mq-tier-safe,.meta-mini-safe{margin:8px 0 0;padding:7px 10px;border-radius:10px;background:#EEF5F1;border:1px dashed #9CC3B0;color:#1F4D3D;font-size:13.5px;line-height:1.45;}
+.meta-mini-safe{margin:6px 0 2px;}
+.mq-tier-safe.mq-safe-ok,.meta-mini-safe.mq-safe-ok{border-style:solid;background:#E6F4EC;}
+.mq-tier-safe .mq-tier-permes{color:#4B6B5E;}
