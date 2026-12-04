@@ -2776,7 +2776,7 @@ export function calcularMetasQuadrimestre(numerador, denominador, thresholds, un
   return {cards: cards, preliminar: hoje < fimQuad};
 }
 
-// seguro = margem segura acima do limite da faixa (10%; no M2 Ótimo, 5,30%): mostrado junto com o "faltam".
+// seguro = margem segura acima do limite da faixa (10%; no M2 Ótimo, 5,20%): mostrado junto com o "faltam".
 export var M1_META_THRESHOLDS = [
   {value:2,   seguro:2.2, label:'Bom (M1 > 2,00)',   color:'var(--arc-bom)'},
   {value:3,   seguro:3.3, label:'Ótimo (M1 > 3,00)', color:'var(--arc-otimo)'}
@@ -2784,7 +2784,7 @@ export var M1_META_THRESHOLDS = [
 
 export var M2_META_THRESHOLDS = [
   {value:0.025, seguro:0.0275, label:'Bom (M2 > 2,50%)',  color:'var(--arc-bom)'},
-  {value:0.05,  seguro:0.053,  label:'Ótimo (M2 > 5,00%)', color:'var(--arc-otimo)'}
+  {value:0.05,  seguro:0.052,  label:'Ótimo (M2 > 5,00%)', color:'var(--arc-otimo)'}
 ];
 
 // Nota da projeção do M2 (ações que ainda vão acontecer até o fim do período). Vazia sem projeção.
