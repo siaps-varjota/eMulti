@@ -2477,6 +2477,7 @@ function metaCardHTML(cfg){
       + (qm ? '<br><span class="mq-tier-permes">'+qm+'</span>' : '')
       + (cfg.divisao ? '<br><span class="mq-tier-divisao">'+faltaDivisaoTexto(cfg.divisao)+'</span>' : '')+'</p>';
   }
+  nota += margemSeguraHTML(cfg, 'mq-tier-safe');
   return '<div class="mq-tier" style="--tc:'+cfg.color+'">'
     + '<div class="mq-tier-top">'
     +   '<div class="mq-tier-id"><span class="mq-tier-name">'+escapeHtml(lb.nome)+'</span>'
@@ -2597,7 +2598,8 @@ export function metaQuadrimestreMiniHTML(base, baseLabel, cardsCfg, preliminar, 
       + '</div>'
       + status
       + '</div>'
-      + alertHtml;
+      + alertHtml
+      + margemSeguraHTML(c, 'meta-mini-safe');
   }).join('');
   return '<div class="card comp-card meta-mini-card">'
     + '<div class="meta-mini-head"><span class="meta-mini-head-icon">'+METAS_ICON_SVG+'</span>'
@@ -2685,10 +2687,11 @@ export function calcularMetasQuadrimestre(numerador, denominador, thresholds, un
   var semanasRestantes = diasRestantes/7;
   var janelas = (opcoes && opcoes.janelas && opcoes.janelas.length>1) ? opcoes.janelas : null;
   var isM2 = !!(opcoes && opcoes.somaNoDenominador);
-  var cards = thresholds.map(function(t){
+  // Quanto falta para o resultado ficar ACIMA de `valor` (fração no M2, razão no M1).
+  function faltaPara(valor){
     // Faixa é "MAIOR QUE" o limite (Nota Metodológica: Ótimo M1 > 3, M2 > 5), comparando o resultado já arredondado
     // a 2 casas (como aparece na tela): o alvo é o menor numerador cujo resultado arredondado fica ACIMA do limite.
-    var alvo = Math.ceil((t.value + (isM2 ? 0.00005 : 0.005))*denominador - 1e-9);
+    var alvo = Math.ceil((valor + (isM2 ? 0.00005 : 0.005))*denominador - 1e-9);
     var faltam = Math.max(0, alvo-(numerador||0));
     var porMes = [];
     var divisao = null;
@@ -2696,7 +2699,7 @@ export function calcularMetasQuadrimestre(numerador, denominador, thresholds, un
     // janela, então o que falta sai dessa mesma conta (e não de alvo - numerador
     // médios). O alvo acompanha, pra barra de progresso e o "atual/alvo" baterem.
     if(janelas){
-      var rJ = faltaMediaJanelas(janelas, (isM2 ? t.value*100 : t.value) + 0.005, false, isM2); // +0,005: "maior que" o limite com 2 casas
+      var rJ = faltaMediaJanelas(janelas, (isM2 ? valor*100 : valor) + 0.005, false, isM2); // +0,005: "maior que" o limite com 2 casas
       if(rJ){
         faltam = rJ.faltam;
         porMes = rJ.porMes || [];
@@ -2704,7 +2707,20 @@ export function calcularMetasQuadrimestre(numerador, denominador, thresholds, un
         if(faltam>0) alvo = (numerador||0) + faltam;
       }
     }
+    return {alvo: alvo, faltam: faltam, porMes: porMes, divisao: divisao};
+  }
+  var cards = thresholds.map(function(t){
+    var f = faltaPara(t.value), alvo = f.alvo, faltam = f.faltam, porMes = f.porMes, divisao = f.divisao;
+    // Margem segura: um pouco acima do limite (t.seguro), pra uma oscilação no fim do
+    // quadrimestre (registro corrigido, pessoa nova, ação a mais no total) não derrubar a faixa.
+    var seguro = null;
+    if(t.seguro != null){
+      var fs = faltaPara(t.seguro);
+      seguro = {valor: t.seguro, faltam: fs.faltam, porMes: fs.porMes,
+        texto: isM2 ? fmtDec(t.seguro*100, 2)+'%' : fmtDec(t.seguro, 2)};
+    }
     return {
+      seguro: seguro,
       label: t.label, color: t.color, unidade: unidade, unidadeFaltam: unidadeFaltam || unidade,
       alvo: alvo,
       atual: numerador||0,
@@ -2724,15 +2740,31 @@ export function calcularMetasQuadrimestre(numerador, denominador, thresholds, un
   return {cards: cards, preliminar: hoje < fimQuad};
 }
 
+// seguro = margem segura (10% acima do limite da faixa): mostrado junto com o "faltam".
 export var M1_META_THRESHOLDS = [
-  {value:2,   label:'Bom (M1 > 2,00)',   color:'var(--arc-bom)'},
-  {value:3,   label:'Ótimo (M1 > 3,00)', color:'var(--arc-otimo)'}
+  {value:2,   seguro:2.2, label:'Bom (M1 > 2,00)',   color:'var(--arc-bom)'},
+  {value:3,   seguro:3.3, label:'Ótimo (M1 > 3,00)', color:'var(--arc-otimo)'}
 ];
 
 export var M2_META_THRESHOLDS = [
-  {value:0.025, label:'Bom (M2 > 2,50%)',  color:'var(--arc-bom)'},
-  {value:0.05,  label:'Ótimo (M2 > 5,00%)', color:'var(--arc-otimo)'}
+  {value:0.025, seguro:0.0275, label:'Bom (M2 > 2,50%)',  color:'var(--arc-bom)'},
+  {value:0.05,  seguro:0.055,  label:'Ótimo (M2 > 5,00%)', color:'var(--arc-otimo)'}
 ];
+
+// Linha da margem segura nos cards de meta. Vazia quando a faixa não tem margem definida.
+function margemSeguraHTML(c, cls){
+  var sg = c.seguro;
+  if(!sg) return '';
+  if(sg.faltam<=0){
+    return c.faltam<=0
+      ? '<p class="'+cls+' mq-safe-ok">🛡️ Com margem segura: acima de <b>'+sg.texto+'</b>.</p>'
+      : '';
+  }
+  var qm = faltaPorMesTexto(sg.porMes, c.pct);
+  return '<p class="'+cls+'">🛡️ '+(c.faltam<=0 ? 'Faixa atingida, mas perto do limite. ' : '')
+    + 'Para uma margem segura (<b>'+sg.texto+'</b>), faltam <b>'+fmtInt(sg.faltam)+'</b> '+escapeHtml(c.unidadeFaltam)
+    + (qm ? ' no total.<br><span class="mq-tier-permes">'+qm+'</span>' : '.')+'</p>';
+}
 
 // Código que rodava no carregamento (ordem original preservada pelo main.js)
 export function init_abas_m1_m2(){
