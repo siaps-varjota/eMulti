@@ -4,7 +4,7 @@
 // Cada seção "=== módulo: ... ===" corresponde a um arquivo original.
 // ======================================================================
 
-import { colPendencias, pendenciaExcluiDoCalculo, pessoasExcluidasPorPendencia, filtrarLinhasPorPendencia, unidadesDisponiveisDasAbas, definirUnidadesSelecionadas, unidadesDasEquipesAtuais, filtrarLinhasPorUnidade, equipeColIndex, colRespParticipantes, nomeEhDaEmultiDasEquipes, nomeEhDaEmultiSelecionada, linhaEntraNaEmulti, anexarMensalNaSerie, CLASS_BANDS_M1, CLASS_BANDS_M1_OV, CLASS_BANDS_M2, CLASS_BANDS_M2_OV, CLASS_BANDS_NOTA_OV, CLASS_PILL_HEX, EQUIPES, JANELA_MESES, LEGEND_M1, LEGEND_M2, OV_LEGEND_M1, OV_LEGEND_M2, OV_LEGEND_NOTA, STORAGE_AVAILABLE, STORAGE_KEY, TREND_MESES, TREND_SEMANAS, anchorMonthDate, animateGauges, anoMs, calcularIndicadoresDoPeriodo, calcularJanelaComOverride, calcularJanelaPeriodo, calcularSerieSemanal, calcularSerieTendencia, classificarDesempenho, classificarM1, classificarM2, colIndex, compCardHeaderHTML, createMultiSelect, criarLigacaoAtividades, criarFiltroResponsavelEmulti, projecaoMesFuturo, escapeHtml, estadoApp, fetchAllSheets, fetchSheetsPorNome, listSheetNames, fetchAtualizacaoSafe, fetchOfficialOverridesSafe, fetchProfissionaisSafe, filtrarLinhasPorEquipe, filtrarAtividadesColetivasPorEquipe, fmtBRDate, fmtDate, fmtDec, fmtInt, init_nucleo_config, init_nucleo_dados, init_nucleo_listas_estado, init_nucleo_periodos, init_nucleo_popovers, init_visual_gauge, init_visual_painel_kpi, isMesFuturo, labelQuadsSelecionados, m1ListNames, m2ListNames, mediaDeMeses, mesMs, mesesDosQuadsSelecionadosUniao, mesesElapsedDosQuadsSelecionadosUniao, monthOptionValue, monthShortLabel, normalizeText, parseBRDate, parseCsv, periodoMesUnico, pillHex, populateAnoQuadSelects, profissionaisRoster, quadCode, quadKeyOfDate, quadShortLabel, quadMs, refMonthLabel, sheetToRows, suffixedName, temaEhDiscussaoCasoPts, tipoEhReuniao, toInt, valoresUnicosOrdenados, withinPeriod } from './nucleo.js';
+import { colPendencias, pendenciaExcluiDoCalculo, pessoasExcluidasPorPendencia, filtrarLinhasPorPendencia, unidadesDisponiveisDasAbas, definirUnidadesSelecionadas, unidadesDasEquipesAtuais, filtrarLinhasPorUnidade, equipeColIndex, colRespParticipantes, nomeEhDaEmultiDasEquipes, nomeEhDaEmultiSelecionada, linhaEntraNaEmulti, anexarMensalNaSerie, CLASS_BANDS_M1, CLASS_BANDS_M1_OV, CLASS_BANDS_M2, CLASS_BANDS_M2_OV, CLASS_BANDS_NOTA_OV, CLASS_PILL_HEX, EQUIPES, JANELA_MESES, LEGEND_M1, LEGEND_M2, OV_LEGEND_M1, OV_LEGEND_M2, OV_LEGEND_NOTA, STORAGE_AVAILABLE, STORAGE_KEY, TREND_MESES, TREND_SEMANAS, anchorMonthDate, animateGauges, anoMs, calcularIndicadoresDoPeriodo, calcularJanelaComOverride, calcularJanelaPeriodo, calcularSerieSemanal, calcularSerieTendencia, classificarDesempenho, classificarM1, classificarM2, colIndex, compCardHeaderHTML, createMultiSelect, criarLigacaoAtividades, criarFiltroResponsavelEmulti, projecaoMesFuturo, escapeHtml, estadoApp, fetchAllSheets, fetchSheetsPorNome, listSheetNames, fetchAtualizacaoSafe, fetchOfficialOverridesSafe, fetchProfissionaisSafe, filtrarLinhasPorEquipe, filtrarAtividadesColetivasPorEquipe, fmtBRDate, fmtDate, fmtDec, fmtInt, init_nucleo_config, init_nucleo_dados, init_nucleo_listas_estado, init_nucleo_periodos, init_nucleo_popovers, init_visual_gauge, init_visual_painel_kpi, isMesFuturo, labelQuadsSelecionados, m1ListNames, m2ListNames, mediaDeMeses, mesMs, mesesDosQuadsSelecionadosUniao, mesesElapsedDosQuadsSelecionadosUniao, monthOptionValue, monthShortLabel, normalizeText, parseBRDate, parseCsv, periodoMesUnico, pillHex, populateAnoQuadSelects, profissionaisRoster, quadCode, quadKeyOfDate, quadShortLabel, quadMs, refMonthLabel, sheetToRows, suffixedName, temaEhDiscussaoCasoPts, tipoEhReuniao, toInt, valoresUnicosOrdenados, withinPeriod , mostrarAtualizando, esconderAtualizando, depoisDoDesenho } from './nucleo.js';
 import { renderFluxoPacientes, ovMesesHTML, M1_META_THRESHOLDS, M2_META_THRESHOLDS, calcularAnalises, calcularMetasQuadrimestre, calcularPerformanceProfissionais, calcularQuadrimestreAnterior, init_abas_analises_calculo, init_abas_analises_render, init_abas_m1_m2, init_abas_profissionais, ipGaugeCardHTML, ipReadingHTML, metaQuadrimestreHTML, metaQuadrimestreMiniHTML, overviewCardHTML, populateSheetsCache, profListaAtual, renderAnalises, renderPerformanceProfissionais, setupPreliminarToggle, setupTrendInteractivity, sparkline, stackbar } from './abas.js';
 import { comumComSiaps, gerarPdfDivergenciaOficial, init_listas_atividade_coletiva, pessoasAtendidasParaMeses, renderListsSection } from './listas.js';
 import { riscoFaixaHTML, simularRiscoFaixa } from './risco-faixa.js';
@@ -26,6 +26,28 @@ var FILTER_BAR_TABS = {geral:true, m1:true, m2:true, tendencia:true, profissiona
 var cacheTendSemanal = null;
 
 export function renderDashboard(record, serieTendencia, performanceProfissionais, analisesData){
+  try{ renderDashboardInterno(record, serieTendencia, performanceProfissionais, analisesData); }
+  finally{ esconderAtualizando(); }
+}
+
+// Listas das abas M1/M2 (tabelas grandes): só são montadas quando a aba está aberta.
+// Fora dela, ficam pendentes e montam no clique da aba — assim trocar a equipe na
+// Visão geral não espera por tabelas que nem estão na tela.
+var listasPendentes = {};
+function renderListasDaAba(id, nomes){
+  var aba = id === 'listsM1' ? 'm1' : 'm2';
+  var ativa = document.querySelector('.tab.active');
+  if(ativa && ativa.getAttribute('data-tab') === aba){ delete listasPendentes[aba]; renderListsSection(id, nomes); }
+  else listasPendentes[aba] = function(){ renderListsSection(id, nomes); };
+}
+function montarListasPendentes(aba){
+  var f = listasPendentes[aba];
+  if(!f) return;
+  delete listasPendentes[aba];
+  f();
+}
+
+function renderDashboardInterno(record, serieTendencia, performanceProfissionais, analisesData){
   serieTendencia = serieTendencia || [];
   // Ao reabrir uma leitura antiga do histórico (sem recalcular a partir
   // do cache bruto), a aba de Desempenho Profissional fica vazia — só é
@@ -227,7 +249,7 @@ export function renderDashboard(record, serieTendencia, performanceProfissionais
   document.getElementById('readingM1').innerHTML =
     ipReadingHTML('Leitura do M1', d.m1, d.classificacaoM1, quadAnterior.m1, 2, '', CLASS_BANDS_M1, 'atendimentos por pessoa')
     + riscoFaixaHTML('m1', numM1Gauge, denM1Gauge, CLASS_BANDS_M1, '');
-  renderListsSection('listsM1', m1ListNames());
+  renderListasDaAba('listsM1', m1ListNames());
 
   // ---- Aba M2: mesmo layout de 3 colunas + leitura + listas ----
   document.getElementById('gaugeRowM2').innerHTML =
@@ -242,7 +264,7 @@ export function renderDashboard(record, serieTendencia, performanceProfissionais
   document.getElementById('readingM2').innerHTML =
     ipReadingHTML('Leitura do M2', d.m2, d.classificacaoM2, quadAnterior.m2, 2, '%', CLASS_BANDS_M2, 'de ações compartilhadas', metaM2.cards.somaDen)
     + riscoFaixaHTML('m2', numM2Gauge, denM2Gauge, CLASS_BANDS_M2, '%', {atendEsp: denM2Parts[0].value, acEsp: denM2Parts[2].value, reunEsp: denM2Parts[4].value});
-  renderListsSection('listsM2', m2ListNames());
+  renderListasDaAba('listsM2', m2ListNames());
   // Aviso ao abrir: ações específicas ainda dentro do prazo de 24 h pra corrigir no PEC.
   try{ avisoPrazoRegistro({m2EmRisco: !!simularRiscoFaixa('m2', numM2Gauge, denM2Gauge, CLASS_BANDS_M2)}); }catch(e){ console.warn('[aviso prazo]', e); }
   // Cabeçalho "M1 Atendimentos por pessoa" / "M2 Ações compartilhadas" vai pra DENTRO do 1º card
@@ -558,6 +580,7 @@ document.querySelectorAll('.tab').forEach(function(btn){
       });
       document.getElementById('filterBar').classList.toggle('hidden', !FILTER_BAR_TABS[target]);
       sincronizarLinguetaFiltro(target);
+      if(target === 'm1' || target === 'm2') montarListasPendentes(target);
       // Gráficos Chart.js criados enquanto a aba estava escondida (display:none)
       // ficam com tamanho zero e não se redesenham sozinhos ao trocar de aba —
       // re-renderiza na hora em que o painel de Desempenho Profissional fica visível.
@@ -912,8 +935,8 @@ export function sincronizarListas(){
     });
     latestWb = construirWb(Object.assign({}, latestRawSheets));
     populateSheetsCache(latestWb);
-    renderListsSection('listsM1', m1ListNames());
-    renderListsSection('listsM2', m2ListNames());
+    renderListasDaAba('listsM1', m1ListNames());
+    renderListasDaAba('listsM2', m2ListNames());
     window.__emultiPessoasAtendidas = function(){ return pessoasAtendidasParaMeses([]); };
     if(fetchStatusEl){ fetchStatusEl.textContent = 'Listas sincronizadas.'; fetchStatusEl.className = 'fetch-status'; }
   }).catch(function(err){
@@ -1015,8 +1038,9 @@ function renderEquipeSwitcher(){
     onChange: function(keys){
       estadoApp.currentEquipes = keys[0] === TODAS_KEY ? EQUIPES.slice()
         : EQUIPES.filter(function(eq){ return eq.key === keys[0]; });
-      if(!cacheCompleto) document.getElementById('statusState').style.display = '';
-      reaplicarFiltroComCache(true);
+      if(!cacheCompleto){ document.getElementById('statusState').style.display = ''; reaplicarFiltroComCache(true); return; }
+      mostrarAtualizando('Atualizando ' + (keys[0] === TODAS_KEY ? 'todas as equipes' : estadoApp.currentEquipes.map(function(e){ return e.label; }).join(', ')) + '…');
+      depoisDoDesenho(function(){ reaplicarFiltroComCache(true); });
     }
   });
   equipeMs.setOptions(
@@ -1053,8 +1077,9 @@ function renderUnidadeSwitcher(){
     onChange: function(keys){
       unidadesSelecionadasUi = keys.slice();
       definirUnidadesSelecionadas(unidadesSelecionadasUi, unidadesDasEquipesAtuais(todasUnidades));
-      if(!cacheCompleto) document.getElementById('statusState').style.display = '';
-      reaplicarFiltroComCache(false);
+      if(!cacheCompleto){ document.getElementById('statusState').style.display = ''; reaplicarFiltroComCache(false); return; }
+      mostrarAtualizando('Atualizando as unidades…');
+      depoisDoDesenho(function(){ reaplicarFiltroComCache(false); });
     }
   });
   unidadeMsInst.setOptions([]);

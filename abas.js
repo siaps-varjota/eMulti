@@ -3914,10 +3914,11 @@ export function calcularAnalises(){
   // Aplicada também a registrosTabela (a lista que de fato alimenta a
   // tabela) — antes só "risco" era ordenada, e a tabela saía na ordem em
   // que os pacientes aparecem na planilha.
+  var colNome = new Intl.Collator('pt-BR', {sensitivity:'base'}); // = localeCompare, mas muito mais rápido em lote
   function ordemPadraoRisco(a, b){
     if(b.diasDesde !== a.diasDesde) return b.diasDesde - a.diasDesde;
     if(a.totalConsultas !== b.totalConsultas) return a.totalConsultas - b.totalConsultas;
-    return String(a.nome).localeCompare(String(b.nome), 'pt-BR', {sensitivity:'base'});
+    return colNome.compare(String(a.nome), String(b.nome));
   }
   risco.sort(ordemPadraoRisco);
   registrosTabela.sort(ordemPadraoRisco);
