@@ -14,7 +14,10 @@
 //   jaFeito:    seletor que, se existir, indica que o passo já está feito
 //               (não clica de novo; só rola até o lugar)
 //   rolar:      seletor do bloco para onde rolar a tela
-//   rolarTexto: { dentro, texto } rola até o título de lista com esse texto
+//   rolarTexto: { dentro, texto } rola até o título (h3/h4) com esse texto
+//   lista:      { dentro, nome } seleciona a lista em "Listas relacionadas"
+//               (M1/M2) e rola até ela
+//   destacar:   seletor de um item dentro da lista para realçar (opcional)
 //
 // Para editar o texto das dicas, basta mexer na lista DICAS_POR_ABA abaixo.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -57,7 +60,12 @@
       {
         titulo: 'Busca-Ativa',
         texto: 'A lista "Busca-Ativa" traz quem está de 31 a 120 dias sem atendimento. São as primeiras pessoas a reagendar.',
-        acao: { rotulo: 'Ir para Busca-Ativa', rolarTexto: { dentro: '#listsM1', texto: 'Busca-Ativa' } }
+        acao: { rotulo: 'Abrir Busca-Ativa', lista: { dentro: '#listsM1', nome: 'Busca-Ativa' } }
+      },
+      {
+        titulo: 'Pessoas atendidas',
+        texto: 'A lista "Pessoas atendidas" junta atendimentos e participações de cada pessoa. Confira a coluna "Pendências" (ex.: óbito).',
+        acao: { rotulo: 'Abrir Pessoas atendidas', lista: { dentro: '#listsM1', nome: 'Pessoas atendidas' } }
       },
       {
         titulo: 'Coletivas contam',
@@ -70,7 +78,7 @@
       {
         titulo: 'Potencial de atendimento',
         texto: 'Na lista "Atendimentos", o botão "Potencial de atendimento" compara o que cada agenda comporta com o que foi atendido.',
-        acao: { rotulo: 'Ir para Atendimentos', rolarTexto: { dentro: '#listsM1', texto: 'Atendimentos' } }
+        acao: { rotulo: 'Abrir Atendimentos', lista: { dentro: '#listsM1', nome: 'Atendimentos' }, destacar: '[data-potencial-btn]' }
       }
     ],
 
@@ -87,12 +95,12 @@
       {
         titulo: 'Reunião só com tema PTS',
         texto: 'Reunião (01, 02 e 03) só entra no M2 com o tema Discussão de Caso / PTS (05). Confira em "Resumo Reuniões".',
-        acao: { rotulo: 'Ir para Resumo Reuniões', rolarTexto: { dentro: '#listsM2', texto: 'Resumo Reuniões' } }
+        acao: { rotulo: 'Abrir Resumo Reuniões', lista: { dentro: '#listsM2', nome: 'Resumo Reuniões' } }
       },
       {
         titulo: 'Coletivas compartilhadas',
         texto: '"Resumo Atividade Coletiva" mostra quais atividades tiveram 2 ou mais profissionais registrados.',
-        acao: { rotulo: 'Ir para a lista', rolarTexto: { dentro: '#listsM2', texto: 'Resumo Atividade Coletiva' } }
+        acao: { rotulo: 'Abrir Resumo Atividade Coletiva', lista: { dentro: '#listsM2', nome: 'Resumo Atividade Coletiva' } }
       },
       {
         titulo: 'Compartilhamento do Cuidado',
@@ -458,10 +466,40 @@
     var alvo = null;
     var alvoN = texto.trim().toLowerCase();
     box.querySelectorAll('h3, h4, .ap-h4').forEach(function (h) {
-      if (!alvo && h.textContent.trim().toLowerCase() === alvoN) alvo = h;
+      if (!alvo && h.offsetParent !== null && h.textContent.trim().toLowerCase() === alvoN) alvo = h;
     });
     if (!alvo) return null;
     return alvo.closest('.list-card, .card') || alvo;
+  }
+
+  // Nome da lista sem o sufixo de equipe (" — Centro", " — Centro+Croatá").
+  function nomeLista(chave) { return String(chave || '').replace(/ — .+$/, '').trim().toLowerCase(); }
+
+  // Seleciona a lista em "Listas relacionadas" (só a lista ativa fica visível)
+  // e devolve o cartão dela. As listas são montadas ao abrir a aba, então
+  // tenta por até ~4 s caso ainda estejam carregando.
+  function abrirLista(cfg, pronto, tentativa) {
+    tentativa = tentativa || 0;
+    var box = el(cfg.dentro);
+    var alvoN = cfg.nome.trim().toLowerCase();
+    var pill = null;
+    if (box) {
+      box.querySelectorAll('[data-list-pill]').forEach(function (b) {
+        if (!pill && nomeLista(b.getAttribute('data-list-pill')) === alvoN) pill = b;
+      });
+    }
+    if (!pill) {
+      if (tentativa < 16) setTimeout(function () { abrirLista(cfg, pronto, tentativa + 1); }, 250);
+      else pronto(null);
+      return;
+    }
+    pill.click();
+    var chave = pill.getAttribute('data-list-pill');
+    var card = null;
+    box.querySelectorAll('[data-list-card]').forEach(function (c) {
+      if (!card && c.getAttribute('data-list-card') === chave) card = c;
+    });
+    pronto(card || pill);
   }
 
   function aplicar() {
@@ -483,6 +521,16 @@
       if (a.clicar) {
         clicado = el(a.clicar);
         if (clicado && !(a.jaFeito && el(a.jaFeito))) clicado.click();
+      }
+      if (a.lista) {
+        abrirLista(a.lista, function (card) {
+          setTimeout(function () {
+            var item = (card && a.destacar) ? card.querySelector(a.destacar) : null;
+            destacar(card);
+            if (item) setTimeout(function () { item.classList.add('dg-destaque'); setTimeout(function () { item.classList.remove('dg-destaque'); }, 2200); }, 300);
+          }, 150);
+        });
+        return;
       }
       setTimeout(function () {
         var alvo = a.rolar ? el(a.rolar) : a.rolarTexto ? acharPorTexto(a.rolarTexto.dentro, a.rolarTexto.texto) : clicado;
