@@ -2874,16 +2874,20 @@ function evoTrackGradient(bands, domainMax){
 // Meta mostram o mesmo número. (No M1 o denominador — pessoas — também não muda.)
 export function faltaM2ParaMeta(num, den, thresholdPct, janelas){
   num = Number(num)||0; den = Number(den)||0;
+  // Mesma regra do card "Meta do quadrimestre" (faltaPara em calcularMetasQuadrimestre): a faixa
+  // é MAIOR QUE o limite (Ótimo > 5,00%), comparando o resultado com 2 casas como aparece na tela.
+  // Chegar exatamente a 5,00% ainda é Bom — por isso o alvo é o limite + 0,005 p.p.
   // Vários meses no modo "média": M2 = média dos M2 de cada janela; a conta é feita mês a mês
   // (ver faltaMediaJanelas) e devolve o total + a quebra por mês aberto.
   if(janelas && janelas.length>1){
-    var rJ = faltaMediaJanelas(janelas, Number(thresholdPct), false, true);
+    var rJ = faltaMediaJanelas(janelas, Number(thresholdPct) + 0.005, false, true);
     if(!rJ) return null;
     return {faltam:rJ.faltam, numAtual:num, denAtual:den, numNovo:num+rJ.faltam, denNovo:den, janelas:rJ.janelas, porMes:rJ.porMes, divisao:rJ.divisao||null};
   }
   var t = Number(thresholdPct)/100;
   if(!(t>0) || den<=0) return null;
-  var x = Math.max(0, Math.ceil(t*den - num - 1e-9));
+  var alvo = Math.ceil((t + 0.00005)*den - 1e-9);
+  var x = Math.max(0, alvo - num);
   return {faltam:x, numAtual:num, denAtual:den, numNovo:num+x, denNovo:den};
 }
 // Média das razões de várias janelas (um mês selecionado = uma janela), depois de somar
