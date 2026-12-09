@@ -524,11 +524,30 @@ function pill(classe) {
   return '<span class="ap-pill" style="background:' + cor + '">' + escapeHtml(classe) + '</span>';
 }
 
+// A aba só calcula quando é aberta. Se for aberta antes de a planilha terminar de carregar
+// (ex.: logo depois de recarregar a página), verifica de novo a cada 1,5 s e desenha sozinha
+// quando os dados chegarem — enquanto a aba estiver visível.
+var timerDados = null;
+function aguardarDados() {
+  if (timerDados) return;
+  timerDados = setInterval(function () {
+    var corpo = el('apCorpo');
+    var visivel = corpo && corpo.offsetParent !== null;
+    if (!visivel) { clearInterval(timerDados); timerDados = null; return; }
+    if (latestWb && latestRawSheets && Object.keys(latestRawSheets).length) {
+      clearInterval(timerDados); timerDados = null;
+      atualizarOpcoesProf();
+      renderizar();
+    }
+  }, 1500);
+}
+
 function renderizar() {
   var corpo = el('apCorpo');
   if (!corpo) return;
   if (!latestWb || !latestRawSheets || !Object.keys(latestRawSheets).length) {
-    corpo.innerHTML = '<div class="card"><p class="ap-vazio">Os dados ainda não foram carregados. Aguarde a leitura da planilha ou use o botão Atualizar.</p></div>';
+    corpo.innerHTML = '<div class="card"><p class="ap-vazio">Carregando os dados da planilha… a análise aparece aqui assim que a leitura terminar.</p></div>';
+    aguardarDados();
     return;
   }
   corpo.innerHTML = '<div class="card"><p class="ap-vazio">Calculando…</p></div>';
