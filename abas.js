@@ -3097,6 +3097,9 @@ export function evoTrackHTML(atual, anterior, domainMax, decimals, suffix, bands
   var next = (bands && classLabel) ? nextTierInfo(classLabel, bands) : null;
   var metaMarkHTML = '';
   var metaLineHTML = '';
+  // Comparador do limiar da próxima faixa: todas as faixas começam em "maior que"
+  // (M1 > 3, M2 > 5%, nota > 7,5…), exceto o Bom da nota de Desempenho (≥ 5).
+  var cmpProx = (next && domainMax===10 && next.label==='Bom') ? '≥ ' : '> ';
   if(next){
     var fracMeta = Math.max(0, Math.min(1, next.threshold/domainMax));
     // Quanto falta, em número absoluto (atendimentos no M1, ações no M2), para bater essa faixa —
@@ -3108,18 +3111,25 @@ export function evoTrackHTML(atual, anterior, domainMax, decimals, suffix, bands
     if(f2 && f2.faltam>0) faltaAbs = null; else f2 = null;
     metaMarkHTML = '<div class="ov-evo-mark ov-evo-mark-meta" style="position:absolute;top:0;bottom:0;left:'
       +(fracMeta*100).toFixed(1)+'%;width:2px;background:#2563EB;z-index:2;" title="Próxima meta ('+escapeHtml(next.label)+'): '
-      +fmtDec(next.threshold,decimals)+suffix+(faltaAbs?' — faltam '+fmtInt(faltaAbs.faltam)+' '+faltaAbs.unidade:'')+(f2?' — faltam '+fmtInt(f2.faltam)+' compartilhadas. '+faltaM2Texto(f2):'')+'"></div>';
-    var linhaTxt = 'Próxima meta ('+next.label+'): '+fmtDec(next.threshold,decimals)+suffix
+      +escapeHtml(cmpProx)+fmtDec(next.threshold,decimals)+suffix+(faltaAbs?' — faltam '+fmtInt(faltaAbs.faltam)+' '+faltaAbs.unidade:'')+(f2?' — faltam '+fmtInt(f2.faltam)+' compartilhadas. '+faltaM2Texto(f2):'')+'"></div>';
+    var linhaTxt = 'Próxima meta ('+next.label+'): '+cmpProx+fmtDec(next.threshold,decimals)+suffix
       +(faltaAbs?' | faltam '+fmtInt(faltaAbs.faltam)+' '+faltaAbs.unidade:'')+(f2?' | faltam '+fmtInt(f2.faltam)+' compartilhadas':'');
     // Uma linha só (nowrap) para não desalinhar os cards vizinhos; se ainda assim não couber, corta com "…" (o texto inteiro fica no tooltip).
     metaLineHTML = '<div class="ov-evo-meta-line" title="'+escapeHtml(linhaTxt)+'" style="text-align:center;font-size:10.5px;color:var(--ink-soft,#6b7a72);margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'
       + '<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#2563EB;margin-right:4px;vertical-align:middle;"></span>'
-      + 'Próxima meta ('+escapeHtml(next.label)+'): <b>'+fmtDec(next.threshold,decimals)+suffix+'</b>'
+      + 'Próxima meta ('+escapeHtml(next.label)+'): <b>'+escapeHtml(cmpProx)+fmtDec(next.threshold,decimals)+suffix+'</b>'
       + (faltaAbs ? ' <span class="ov-evo-falta" style="margin-left:2px;padding-left:6px;border-left:1px solid var(--line,#d5ddd8);">faltam <b>'+fmtInt(faltaAbs.faltam)+'</b> '+escapeHtml(faltaAbs.unidade)+'</span>' : '')
       + (f2 ? ' <span class="ov-evo-falta" title="'+escapeHtml(faltaM2Texto(f2))+'" style="margin-left:2px;padding-left:6px;border-left:1px solid var(--line,#d5ddd8);cursor:help;">faltam <b>'+fmtInt(f2.faltam)+'</b> compartilhadas</span>' : '')
       + '</div>';
   } else if(classLabel==='Ótimo'){
-    metaLineHTML = '<div class="ov-evo-meta-line" style="text-align:center;font-size:10.5px;color:var(--ink-soft,#6b7a72);margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Já na faixa máxima (Ótimo) — sem próxima meta.</div>';
+    // A faixa Ótimo é aberta para cima (M1 > 3, M2 > 5%, nota > 7,5): mostra o piso
+    // que já foi superado, para não parecer que existe um teto/meta acima dela.
+    var bOtimo = (bands || []).filter(function(b){ return b.classe==='Ótimo'; })[0];
+    var pisoOtimo = bOtimo ? ' (&gt; '+fmtDec(bOtimo.from, bOtimo.from%1 ? 1 : 0)+suffix+')' : '';
+    var txtOtimo = 'Na faixa máxima: Ótimo'+pisoOtimo+'. Faixa aberta, sem próxima meta.';
+    metaLineHTML = '<div class="ov-evo-meta-line" title="'+txtOtimo.replace(/&gt;/g,'>')+'" style="text-align:center;font-size:10.5px;color:var(--ink-soft,#6b7a72);margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'
+      + '<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#2563EB;margin-right:4px;vertical-align:middle;"></span>'
+      + txtOtimo + '</div>';
   }
   // Percentual em relação ao quadrimestre anterior (delta/anterior),
   // mostrado centralizado abaixo da barra, entre ela e a linha

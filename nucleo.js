@@ -2690,7 +2690,7 @@ function injectKpiStyles(){
     + '.kpi-value .unit{font-size:.45em;font-weight:700;letter-spacing:0;margin-left:.08em}'
     + '.kpi-donut{flex:none;display:flex;flex-direction:column;align-items:center;gap:2px}'
     + '.kpi-donut svg{width:clamp(70px,6.8vw,86px);height:auto;display:block}'
-    + '.kpi-donut-label{font-size:10.5px;line-height:1.1;font-weight:600;color:var(--kpi-accent);opacity:.85}'
+    + '.kpi-donut-label{font-size:10.5px;line-height:1.1;font-weight:600;color:var(--kpi-accent);opacity:.85;white-space:nowrap}'
     + '.kpi-caption{margin:12px 0 0;font-size:14px;line-height:1.35;color:var(--ink,#2b3a35);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}';
   var el = document.createElement('style');
   el.id = 'kpiPanelStyles';
@@ -2736,16 +2736,32 @@ function kpiDonutHTML(value, domainMax, st){
   var pct = otimoAtingido ? 100 : Math.min(99, Math.max(0, Math.floor((value/meta)*100 + 1e-9)));
   var frac = pct/100;
   var r = 26, c = 2*Math.PI*r;
+  // Rótulo e tooltip deixam explícita a regra do anel. No M1/M2, 100% = o valor
+  // passou do piso da faixa Ótimo (> 3 / > 5%), que é aberta para cima — não é um
+  // teto. Na nota de Desempenho, 100% = nota 10 (máxima da escala).
+  var sufixo = domainMax===8 ? '%' : '';
+  var pisoTxt = '&gt; '+fmtDec(meta,0)+sufixo;
+  var rotulo, dica;
+  if(domainMax===10){
+    rotulo = 'da nota máxima';
+    dica = fmtDec(pct,0)+'% da nota máxima (100% = nota 10). Faixa Ótimo: nota > 7,5.';
+  } else if(otimoAtingido){
+    rotulo = 'faixa Ótimo atingida';
+    dica = 'Passou do piso da faixa Ótimo ('+pisoTxt+'). A faixa Ótimo é aberta para cima: não há meta acima dela.';
+  } else {
+    rotulo = 'do piso Ótimo ('+pisoTxt+')';
+    dica = fmtDec(pct,0)+'% do piso da faixa Ótimo. 100% = passar de '+fmtDec(meta,0)+sufixo+'.';
+  }
   // Anel também na cor da borda (st.accent), igual ao número grande —
   // st.badgeText ficou só pro texto do selo "→ Suficiente" etc.
-  return '<div class="kpi-donut" title="'+fmtDec(pct,0)+'% '+(domainMax===10?'da nota máxima':'da meta Ótimo')+' (100% = '+fmtDec(meta,meta%1?1:0)+')">'
+  return '<div class="kpi-donut" title="'+dica+'">'
     + '<svg viewBox="0 0 64 64">'
     +   '<circle cx="32" cy="32" r="'+r+'" fill="none" stroke="'+st.accent+'" stroke-opacity=".16" stroke-width="8"/>'
     +   '<circle cx="32" cy="32" r="'+r+'" fill="none" stroke="'+st.accent+'" stroke-width="8" stroke-linecap="round"'
     +     ' stroke-dasharray="'+(frac*c).toFixed(2)+' '+c.toFixed(2)+'" transform="rotate(-90 32 32)"/>'
     +   '<text x="32" y="36.5" text-anchor="middle" font-size="13" font-weight="800" fill="'+st.accent+'">'+fmtDec(pct,0)+'%</text>'
     + '</svg>'
-    + '<span class="kpi-donut-label">'+(domainMax===10?'da nota máxima':'da meta Ótimo')+'</span>'
+    + '<span class="kpi-donut-label">'+rotulo+'</span>'
     + '</div>';
 }
 
