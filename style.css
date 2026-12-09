@@ -1833,3 +1833,13 @@ body.painel-atualizando .main *{pointer-events:none;}
   .tabbar .tab{padding:7px 8px;font-size:12px;}
   .topbar-left h1{font-size:24px;}
 }
+
+/* Aba Análises: risco de queda de faixa e metas (quantitativos) */
+#tabPareto .ap-faixa{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0;}
+#tabPareto .ap-faixa-tit{margin:0 0 6px !important;font-size:13px !important;font-weight:700;color:var(--ink) !important;display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+#tabPareto .ap-faixa-lista{list-style:none;margin:0 !important;padding:0 !important;font-size:13.5px;}
+#tabPareto .ap-faixa-lista li{margin-bottom:5px;line-height:1.45;}
+#tabPareto .ap-faixa-lista li.ap-faixa-janela,#tabPareto .ap-faixa-lista li.ap-faixa-info{color:var(--ink-soft);}
+#tabPareto .ap-faixa-lista li.ap-faixa-risco{font-weight:600;}
+#tabPareto .ap-tabela-faixa td{font-size:13px;vertical-align:top;}
+#tabPareto .ap-faixa-mini{font-size:11.5px;color:var(--ink-soft);}
