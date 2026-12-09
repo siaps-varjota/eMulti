@@ -13,12 +13,13 @@ import {
   filtrarAtividadesColetivasPorEquipe, suffixedName, monthShortLabel,
   sheetToRows, colIndex, colRespParticipantes, normalizeText, normalizarNomeProf, nomeEhDaEmulti,
   criarLigacaoAtividades, criarFiltroResponsavelEmulti, parseBRDate, nomeEhDaEmultiDasEquipes,
-  equipesDaEmultiDoProfissional, limparNomeResponsavel
+  equipesDaEmultiDoProfissional, limparNomeResponsavel, isMesFuturo
 } from './nucleo.js';
 import { profissionalColIndex } from './listas.js';
 import { latestRawSheets, latestWb } from './app.js';
 import {
-  PESOS, NOME_INDICADOR, PONTOS_CLASSE, fmtNum, linhasDePerda, agregarPareto, gerarPrioridadesRegras
+  PESOS, NOME_INDICADOR, PONTOS_CLASSE, fmtNum, linhasDePerda, agregarPareto, gerarPrioridadesRegras,
+  calcularFaixa, textosFaixa, rotuloRisco
 } from './analises-pareto-core.js';
 
 // IA opcional: endereço da função serverless que devolve {resumo, prioridades}.
@@ -154,7 +155,17 @@ function resultadoEquipeQuad(eq, ano, q) {
     var p1 = PONTOS_CLASSE[classeM1], p2 = PONTOS_CLASSE[classeM2];
     var nota = (p1 !== undefined && p2 !== undefined) ? p1 * PESOS.M1 + p2 * PESOS.M2 : null;
     var ult = serie[serie.length - 1] || {}; // janela de 4 meses do último mês = janela de referência do quadrimestre
+    // Risco de queda e metas: cada mês com sua janela; só o mês em andamento (aberto) ainda muda.
+    function mesesFaixa(ind) {
+      return serie.map(function (p) {
+        return ind === 'M1'
+          ? { mes: monthShortLabel(p.mes), valor: p.m1, num: p.numeradorM1, den: p.denominadorM1, aberto: isMesFuturo(p.mes) }
+          : { mes: monthShortLabel(p.mes), valor: p.m2, num: p.numeradorM2, den: p.denominadorM2, aberto: isMesFuturo(p.mes) };
+      });
+    }
+    var faixa = { M1: calcularFaixa('M1', mesesFaixa('M1'), classeM1), M2: calcularFaixa('M2', mesesFaixa('M2'), classeM2) };
     return {
+      faixa: faixa,
       numM1: ult.numeradorM1, atendInd: ult.atendimentosIndividuais, partCol: ult.participacoesColetivas, numM2: ult.numeradorM2,
       equipe: eq.label + (estado.profissional ? ' — ' + estado.profissional : ''), equipeKey: eq.key, periodo: rotuloQuad(ano, q), ano: ano, q: q,
       m1: m1, m2: m2, classeM1: classeM1, classeM2: classeM2, nota: nota, desempenho: classificarDesempenho(nota),
@@ -173,6 +184,10 @@ function calcularTudo() {
   });
   return out;
 }
+
+// Com mais de uma equipe escolhida, o Pareto mostra cada equipe separada (equipe + indicador),
+// sem somar as equipes; com uma equipe só, uma barra por indicador.
+function modoPareto() { return estado.equipes.length > 1 ? 'equipe' : 'indicador'; }
 
 // ---------- montagem da tela ----------
 function montar() {
@@ -541,7 +556,7 @@ function desenhar(resultados) {
     destruirGrafico();
     return;
   }
-  var pareto = agregarPareto(linhas, 'indicador');
+  var pareto = agregarPareto(linhas, modoPareto());
   var possivel = linhas.reduce(function (s, l) { return s + l.peso; }, 0);
   var obtido = linhas.reduce(function (s, l) { return s + l.obtido; }, 0);
   var perdido = possivel - obtido;
@@ -576,7 +591,7 @@ function desenhar(resultados) {
     +       ICONE_PARETO + '<span>' + (estado.paretoProfAberto ? 'Ocultar Pareto dos profissionais' : 'Pareto dos profissionais') + '</span></button>'
     +     '<button type="button" class="ap-toggle-btn' + (estado.paretoNotaAberto ? ' ap-toggle-ativo' : '') + '" id="apParetoNotaBtn" aria-expanded="' + estado.paretoNotaAberto + '" aria-controls="apParetoNota">'
     +       ICONE_NOTA + '<span>' + (estado.paretoNotaAberto ? 'Ocultar Pareto nota' : 'Pareto nota') + '</span></button></div></div>'
-    +   '<p class="ap-sub">Barras: pontos perdidos. Linha: perda acumulada (%). Linha tracejada: 80%.</p>'
+    +   '<p class="ap-sub">' + (modoPareto() === 'equipe' ? 'Uma barra por equipe e indicador (as equipes não se somam). ' : '') + 'Barras: pontos perdidos. Linha: perda acumulada (%). Linha tracejada: 80%.</p>'
     +   '<div class="ap-chart-box"><canvas id="apChart"></canvas></div>'
     +   '<div id="apParetoProf" class="ap-prof-pareto"' + (estado.paretoProfAberto ? '' : ' hidden') + '></div>'
     +   '<div id="apParetoNota" class="ap-prof-pareto"' + (estado.paretoNotaAberto ? '' : ' hidden') + '></div></div>'
@@ -585,6 +600,7 @@ function desenhar(resultados) {
     + '<div class="card ap-card"><h4 class="ap-h4">Resultado por equipe e quadrimestre</h4>'
     +   '<div class="ap-scroll"><table class="data-table ap-tabela"><thead><tr><th>Equipe</th><th>Período</th><th>M1 (atend. por pessoa)</th><th>M2 (ações compartilhadas)</th><th>Nota final</th><th>Desempenho</th></tr></thead><tbody>' + linhasRes + '</tbody></table></div>'
     +   '<p class="ap-sub">Cada quadrimestre é a média do M1/M2 de seus meses (cada mês com a janela móvel oficial de 4 meses). Em quadrimestre em andamento, só entram os meses já iniciados.</p></div>'
+    + '<div class="card ap-card" id="apFaixa">' + tabelaFaixaHTML(resultados) + '</div>'
     + '<div class="card ap-card"><div class="ap-topo"><h4 class="ap-h4">Nota obtida por profissional</h4>'
     +     '<button type="button" class="pdf-btn ap-pdf-btn" id="apProfPdf" title="Gera o PDF só desta tabela (respeita a eMulti escolhida nas pills)"><span>Gerar PDF</span></button></div>'
     +   '<p class="ap-sub">Nota de cada profissional da eMulti nas equipes e quadrimestres escolhidos, calculada só com as ações registradas por ele (mesma metodologia do filtro Profissional).</p>'
@@ -857,7 +873,7 @@ function desenharGrafico(pareto) {
   destruirGrafico();
   var canvas = el('apChart');
   if (!canvas || typeof Chart === 'undefined') return;
-  var labels = pareto.map(function (i) { return i.rotulo; });
+  var labels = pareto.map(function (i) { return i.rotuloEixo || i.rotulo; });
   estado.chart = new Chart(canvas.getContext('2d'), {
     type: 'bar',
     data: {
@@ -885,6 +901,98 @@ function desenharGrafico(pareto) {
 // ---------- prioridades ----------
 var NIVEL = { alta: { rot: 'Alta', cls: 'ap-badge-alta' }, media: { rot: 'Média', cls: 'ap-badge-media' }, baixa: { rot: 'Baixa', cls: 'ap-badge-baixa' } };
 
+// ---------- risco de queda de faixa e metas ----------
+var ICONE_FAIXA = { janela: '📊', risco: '⚠️', manter: '🛡️', meta: '🎯', folga: '🛡️', info: 'ℹ️' };
+var CLS_RISCO = { alto: 'ap-badge-alta', atencao: 'ap-badge-media', baixo: 'ap-badge-ok' };
+
+function normTxt(t) { return normalizeText(t).replace(/[^A-Z0-9]+/g, ' ').trim(); }
+
+// Liga uma prioridade (das regras ou da IA) aos quantitativos da equipe/período/indicador.
+// A IA devolve só textos ("EMULTI Croatá (Set–Dez (Q3)/2026)", "M1 — ..."), então casa pelo nome.
+function faixaDaPrioridade(p) {
+  if (p.faixa !== undefined) return p.faixa;
+  var ind = /^\s*M\s*2/i.test(p.indicador || '') ? 'M2' : /^\s*M\s*1/i.test(p.indicador || '') ? 'M1' : null;
+  if (!ind) return null;
+  var eqTxt = normTxt(p.equipe || '');
+  var cand = (estado.resultados || []).filter(function (r) { return eqTxt.indexOf(normTxt(r.equipe)) >= 0; });
+  if (cand.length > 1) {
+    var porPeriodo = cand.filter(function (r) { return eqTxt.indexOf(normTxt(r.periodo)) >= 0; });
+    if (porPeriodo.length) cand = porPeriodo;
+  }
+  return cand.length && cand[0].faixa ? cand[0].faixa[ind] : null;
+}
+
+function faixaBoxHTML(f) {
+  var linhas = textosFaixa(f);
+  if (!linhas.length) return '';
+  return '<div class="ap-faixa"><p class="ap-faixa-tit">Risco de queda e metas (quantitativos)'
+    + (f.limiteAtual != null ? ' <span class="ap-badge ' + (CLS_RISCO[f.risco] || '') + '">' + escapeHtml(rotuloRisco(f.risco)) + '</span>' : '') + '</p>'
+    + '<ul class="ap-faixa-lista">' + linhas.map(function (l) {
+        return '<li class="ap-faixa-' + l.tipo + '"><span aria-hidden="true">' + (ICONE_FAIXA[l.tipo] || '•') + '</span> ' + escapeHtml(l.texto) + '</li>';
+      }).join('') + '</ul></div>';
+}
+
+function fmtValInd(ind, v) { return v == null ? '—' : fmtNum(v, 2) + (ind === 'M2' ? '%' : ''); }
+function qtdMeta(f, m) {
+  if (!m) return '—';
+  if (!f.aberto) return 'encerrado';
+  if (m.jaTem) return 'já atingido';
+  if (m.faltam == null) return 'inalcançável no mês';
+  return '+' + m.faltam.toLocaleString('pt-BR') + (f.ind === 'M2' && m.faltamConvertendo ? ' (ou ' + m.faltamConvertendo.toLocaleString('pt-BR') + ' corrigidas)' : '');
+}
+function qtdQueda(f) {
+  if (f.limiteAtual == null) return 'sem faixa abaixo';
+  if (!f.aberto) return 'encerrado';
+  var t = f.queda.map(function (c, i) {
+    if (c.n == null) return null;
+    return c.n.toLocaleString('pt-BR') + ' ' + (f.ind === 'M1' ? (i === 0 ? 'pessoas novas (1 atend.)' : 'atend. a menos') : (i === 0 ? 'ações específicas novas' : 'compartilhadas a menos'));
+  }).filter(Boolean);
+  return t.length ? t.join(' ou ') : 'não cai nos cenários';
+}
+
+// Linhas da tabela (uma por equipe/período/indicador), respeitando o filtro de indicador.
+function linhasFaixa(resultados) {
+  var out = [];
+  resultados.forEach(function (r) {
+    ['M1', 'M2'].forEach(function (ind) {
+      if (estado.indicador !== 'todos' && estado.indicador !== ind) return;
+      var f = r.faixa && r.faixa[ind];
+      if (f) out.push({ r: r, f: f });
+    });
+  });
+  return out;
+}
+
+function tabelaFaixaHTML(resultados) {
+  var linhas = linhasFaixa(resultados);
+  var cab = '<h4 class="ap-h4">Risco de queda de faixa e metas</h4>'
+    + '<p class="ap-sub">Quanto falta para subir de faixa (e com margem de segurança), quanto falta para manter a faixa atual com folga e o que faria a faixa cair. '
+    + 'Os quantitativos valem para o mês em andamento: os meses encerrados já estão fechados na média do quadrimestre. '
+    + 'M1: atendimentos a mais de pessoas já atendidas (retornos). M2: novas ações compartilhadas (ou ações específicas corrigidas para compartilhadas, em até 24 h).</p>';
+  if (!linhas.length) return cab + '<p class="ap-vazio">Sem dados de M1/M2 para os filtros escolhidos.</p>';
+  var corpo = linhas.map(function (x) {
+    var f = x.f, r = x.r;
+    var risco = f.limiteAtual == null ? '<span class="ap-badge">Sem faixa abaixo</span>'
+      : '<span class="ap-badge ' + (CLS_RISCO[f.risco] || '') + '">' + escapeHtml(rotuloRisco(f.risco)) + '</span>';
+    return '<tr' + (f.risco === 'alto' && f.aberto ? ' class="ap-prio"' : '') + '>'
+      + '<td>' + escapeHtml(r.equipe) + '</td><td>' + escapeHtml(r.periodo) + '</td><td><b>' + f.ind + '</b></td>'
+      + '<td>' + fmtValInd(f.ind, f.valor) + ' ' + pill(f.classe) + '</td>'
+      + '<td>' + (f.num != null && f.den > 0 ? (f.num.toLocaleString('pt-BR') + ' ÷ ' + f.den.toLocaleString('pt-BR') + '<br><span class="ap-faixa-mini">' + escapeHtml(f.mesRef) + '</span>') : '—') + '</td>'
+      + '<td>' + (f.margem != null ? fmtValInd(f.ind, f.margem) + '<br><span class="ap-faixa-mini">acima de ' + fmtValInd(f.ind, f.limiteAtual) + '</span>' : '—') + '</td>'
+      + '<td>' + risco + '</td>'
+      + '<td>' + escapeHtml(qtdQueda(f)) + '</td>'
+      + '<td>' + (f.manter ? escapeHtml(qtdMeta(f, f.manter)) + '<br><span class="ap-faixa-mini">média ≥ ' + fmtValInd(f.ind, f.manter.alvo) + '</span>' : '—') + '</td>'
+      + '<td>' + (f.subir ? escapeHtml(qtdMeta(f, f.subir)) + '<br><span class="ap-faixa-mini">' + escapeHtml(f.subir.proxima) + ' (&gt; ' + fmtValInd(f.ind, f.subir.limite) + ')</span>' : '<span class="ap-faixa-mini">já no Ótimo</span>') + '</td>'
+      + '<td>' + (f.subirFolga && f.subir && f.subir.faltam != null ? escapeHtml(qtdMeta(f, f.subirFolga)) + '<br><span class="ap-faixa-mini">média ≥ ' + fmtValInd(f.ind, f.subirFolga.alvo) + '</span>' : '—') + '</td>'
+      + '</tr>';
+  }).join('');
+  return cab + '<div class="ap-scroll"><table class="data-table ap-tabela ap-tabela-faixa"><thead><tr>'
+    + '<th>Equipe</th><th>Período</th><th>Ind.</th><th>Média do quadrimestre</th><th>Janela do mês</th><th>Folga até cair</th><th>Risco</th><th>O que derrubaria a faixa</th><th>Manter com folga</th><th>Meta próxima faixa</th><th>Meta com margem</th>'
+    + '</tr></thead><tbody>' + corpo + '</tbody></table></div>'
+    + '<p class="ap-sub">Risco alto: média a até 0,20 do limite da faixa. Folga pequena: acima do limite, mas abaixo da margem segura (a mesma dos cards "Meta do quadrimestre"). '
+    + 'Simulação sobre a janela de 4 meses do mês em andamento, mantido o resto constante; no M2 não entram as ações que ainda vão acontecer até o fim do mês.</p>';
+}
+
 function desenharPrioridades() {
   var box = el('apPrioridades');
   if (!box) return;
@@ -897,7 +1005,8 @@ function desenharPrioridades() {
     html += a.prioridades.map(function (p, i) {
       var n = NIVEL[p.nivel] || { rot: p.nivel, cls: '' };
       return '<div class="ap-prioridade"><div class="ap-prio-topo"><span class="ap-num">' + (i + 1) + '.</span> <b>' + escapeHtml(p.indicador) + '</b> <span class="ap-eq">— ' + escapeHtml(p.equipe) + '</span> <span class="ap-badge ' + n.cls + '">Prioridade ' + escapeHtml(n.rot) + '</span></div>'
-        + '<p>' + escapeHtml(p.motivo) + '</p><ul>' + (p.acoes || []).map(function (x) { return '<li>' + escapeHtml(x) + '</li>'; }).join('') + '</ul></div>';
+        + '<p>' + escapeHtml(p.motivo) + '</p>' + faixaBoxHTML(faixaDaPrioridade(p))
+        + '<ul>' + (p.acoes || []).map(function (x) { return '<li>' + escapeHtml(x) + '</li>'; }).join('') + '</ul></div>';
     }).join('');
     html += '<p class="ap-sub">' + (a.usouRegras
       ? 'Sugestões por regras fixas' + (urlIa() ? ' (a IA não respondeu agora' + (a.motivoIa ? ' — motivo: ' + escapeHtml(a.motivoIa) : '') + ')' : '') + ': são mais genéricas. Revise com a equipe antes de aplicar.'
@@ -914,9 +1023,14 @@ function urlIa() { return window.EMULTI_IA_URL || URL_IA; }
 function dadosParaIa() {
   return estado.resultados.map(function (r) {
     var inds = [];
-    if (r.classeM1 !== '—') inds.push({ indicador: NOME_INDICADOR.M1, peso: PESOS.M1, conceitoPeriodo: r.classeM1, valorPeriodo: r.m1, meses: r.meses.map(function (m) { return { mes: m.mes, valor: m.m1 }; }) });
-    if (r.classeM2 !== '—') inds.push({ indicador: NOME_INDICADOR.M2, peso: PESOS.M2, conceitoPeriodo: r.classeM2, valorPeriodo: r.m2, meses: r.meses.map(function (m) { return { mes: m.mes, valor: m.m2 }; }) });
-    return { equipe: r.equipe + ' (' + r.periodo + ')', notaFinal: r.nota, indicadores: inds };
+    function qtd(ind) {
+      var f = r.faixa && r.faixa[ind];
+      return f ? textosFaixa(f).map(function (l) { return l.texto; }) : [];
+    }
+    if (r.classeM1 !== '—') inds.push({ indicador: NOME_INDICADOR.M1, peso: PESOS.M1, conceitoPeriodo: r.classeM1, valorPeriodo: r.m1, meses: r.meses.map(function (m) { return { mes: m.mes, valor: m.m1 }; }), riscoEMetas: qtd('M1') });
+    if (r.classeM2 !== '—') inds.push({ indicador: NOME_INDICADOR.M2, peso: PESOS.M2, conceitoPeriodo: r.classeM2, valorPeriodo: r.m2, meses: r.meses.map(function (m) { return { mes: m.mes, valor: m.m2 }; }), riscoEMetas: qtd('M2') });
+    return { equipe: r.equipe + ' (' + r.periodo + ')', notaFinal: r.nota, indicadores: inds,
+      pedido: 'Use os quantitativos de "riscoEMetas" (risco de queda de faixa, meta para manter com folga e meta para a próxima faixa) nas ações: cite os números (quantos atendimentos/ações em qual mês). Inclua também indicadores em Ótimo com risco alto de queda.' };
   });
 }
 
@@ -974,7 +1088,7 @@ function gerarPdf() {
   if (estado.indicador !== 'todos') linhas = linhas.filter(function (l) { return l.indicador === estado.indicador; });
   if (!linhas.length) { alert('Não há dados pra gerar o PDF com os filtros atuais.'); return; }
 
-  var pareto = agregarPareto(linhas, 'indicador');
+  var pareto = agregarPareto(linhas, modoPareto());
   var possivel = linhas.reduce(function (s, l) { return s + l.peso; }, 0);
   var obtido = linhas.reduce(function (s, l) { return s + l.obtido; }, 0);
   var perdido = possivel - obtido;
@@ -1065,6 +1179,40 @@ function gerarPdf() {
   }));
   y = doc.lastAutoTable.finalY + 24;
 
+  var lf = linhasFaixa(resultados);
+  if (lf.length) {
+    y = garantir(y, 90);
+    y = titulo('Risco de queda de faixa e metas', y);
+    doc.autoTable(Object.assign({}, estiloTab, {
+      startY: y + 4,
+      styles: { font: 'helvetica', fontSize: 7.8, cellPadding: 3 },
+      head: [['Equipe', 'Período', 'Ind.', 'Média', 'Janela do mês', 'Folga até cair', 'Risco', 'O que derrubaria a faixa', 'Manter com folga', 'Meta próxima faixa', 'Meta com margem']],
+      body: lf.map(function (x) {
+        var f = x.f;
+        return [x.r.equipe, x.r.periodo, f.ind, fmtValInd(f.ind, f.valor) + ' (' + f.classe + ')',
+          f.num != null && f.den > 0 ? f.num.toLocaleString('pt-BR') + ' ÷ ' + f.den.toLocaleString('pt-BR') + ' (' + f.mesRef + ')' : '—',
+          f.margem != null ? fmtValInd(f.ind, f.margem) + ' acima de ' + fmtValInd(f.ind, f.limiteAtual) : '—',
+          f.limiteAtual == null ? 'Sem faixa abaixo' : rotuloRisco(f.risco),
+          qtdQueda(f),
+          f.manter ? qtdMeta(f, f.manter) + ' (≥ ' + fmtValInd(f.ind, f.manter.alvo) + ')' : '—',
+          f.subir ? qtdMeta(f, f.subir) + ' (' + f.subir.proxima + ' > ' + fmtValInd(f.ind, f.subir.limite) + ')' : 'já no Ótimo',
+          f.subirFolga && f.subir && f.subir.faltam != null ? qtdMeta(f, f.subirFolga) + ' (≥ ' + fmtValInd(f.ind, f.subirFolga.alvo) + ')' : '—'];
+      }),
+      didParseCell: function (d) {
+        if (d.section === 'body' && d.column.index === 6) {
+          var t = String(d.cell.raw);
+          if (t === 'Risco alto de queda') { d.cell.styles.textColor = [154, 47, 51]; d.cell.styles.fontStyle = 'bold'; }
+          else if (t === 'Folga pequena') { d.cell.styles.textColor = [138, 90, 18]; d.cell.styles.fontStyle = 'bold'; }
+        }
+      }
+    }));
+    y = doc.lastAutoTable.finalY + 8;
+    doc.setFont('helvetica', 'italic'); doc.setFontSize(8.3); doc.setTextColor(81, 96, 90);
+    var notaF = doc.splitTextToSize('Quantitativos para o mês em andamento (meses encerrados já estão fechados na média). M1: atendimentos a mais de pessoas já atendidas. M2: novas ações compartilhadas (entre parênteses, ações específicas corrigidas para compartilhadas em até 24 h). Risco alto: até 0,20 do limite da faixa.', fullW);
+    doc.text(notaF, margin, y + 6);
+    y += notaF.length * 10.5 + 18;
+  }
+
   // Pareto dos profissionais (M1 e M2) e Pareto nota — mesmos dados dos botões da tela
   // (seguem a pill de eMulti da tabela "Nota obtida por profissional").
   var eqSelP = estado.profFiltroEq ? EQUIPES.filter(function (e) { return e.key === estado.profFiltroEq; })[0] : null;
@@ -1125,6 +1273,11 @@ function gerarPdf() {
       y = garantir(y, 50);
       bloco((i + 1) + '. ' + p.indicador + ' — ' + p.equipe + '  [Prioridade ' + n.rot + ']', margin, fullW, 10, 'bold', [21, 63, 53]);
       bloco(p.motivo, margin + 10, fullW - 10, 9, 'normal', [81, 96, 90]);
+      var fq = textosFaixa(faixaDaPrioridade(p));
+      if (fq.length) {
+        bloco('Risco de queda e metas (quantitativos):', margin + 10, fullW - 10, 9, 'bold', [21, 63, 53]);
+        fq.forEach(function (l) { bloco('- ' + l.texto, margin + 14, fullW - 14, 8.8, 'normal', l.tipo === 'risco' && l.risco === 'alto' ? [154, 47, 51] : [30, 40, 36]); });
+      }
       (p.acoes || []).forEach(function (x) { bloco('• ' + x, margin + 14, fullW - 14, 9, 'normal', [30, 40, 36]); });
       y += 8;
     });
