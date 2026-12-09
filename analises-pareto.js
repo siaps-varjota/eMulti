@@ -13,7 +13,8 @@ import {
   filtrarAtividadesColetivasPorEquipe, suffixedName, monthShortLabel,
   sheetToRows, colIndex, colRespParticipantes, normalizeText, normalizarNomeProf, nomeEhDaEmulti,
   criarLigacaoAtividades, criarFiltroResponsavelEmulti, parseBRDate, nomeEhDaEmultiDasEquipes,
-  equipesDaEmultiDoProfissional, limparNomeResponsavel, isMesFuturo
+  equipesDaEmultiDoProfissional, limparNomeResponsavel, isMesFuturo,
+  colPendencias, pessoasExcluidasPorPendencia, filtrarLinhasPorPendencia
 } from './nucleo.js';
 import { profissionalColIndex } from './listas.js';
 import { latestRawSheets, latestWb } from './app.js';
@@ -119,18 +120,36 @@ function filtrarWbPorProfissional(wb, nomeProf) {
 }
 
 function construirWb(eq) {
-  // Mesma montagem do carregamento do painel (app.js), mas para UMA equipe.
-  var wb = { SheetNames: [], Sheets: {} };
-  var ativ = filtrarAtividadesColetivasPorEquipe(latestRawSheets['Participantes Ativ. Coletiva'], latestRawSheets['Resumo Atividade Coletiva'], [eq]);
-  Object.keys(latestRawSheets).forEach(function (nome) {
-    var linhas;
-    if (nome === 'Participantes Ativ. Coletiva' && ativ.part) linhas = ativ.part;
-    else if (nome === 'Resumo Atividade Coletiva' && ativ.rac) linhas = ativ.rac;
-    else linhas = filtrarLinhasPorEquipe(latestRawSheets[nome], [eq]);
-    var key = suffixedName(nome);
-    wb.Sheets[key] = linhas;
-    wb.SheetNames.push(key);
+  // Mesma montagem do carregamento do painel (app.js construirWb), mas para UMA equipe:
+  // pessoas com pendência que exclui do cálculo (Óbito, Mudou-se, Inconsistência) saem de
+  // Atendimentos e Participantes, como na Visão geral — senão o M1 daqui fica diferente.
+  var brutas = latestRawSheets;
+  var algumaPend = ['Atendimentos', 'Participantes Ativ. Coletiva'].some(function (n) {
+    var m = brutas[n]; return m && m.length && colPendencias(m[0]) >= 0;
   });
+  var fonte = brutas;
+  if (algumaPend) {
+    var excl = pessoasExcluidasPorPendencia(brutas);
+    fonte = Object.assign({}, brutas);
+    fonte['Atendimentos'] = filtrarLinhasPorPendencia(brutas['Atendimentos'], excl, 'nome', 'data_hora');
+    fonte['Participantes Ativ. Coletiva'] = filtrarLinhasPorPendencia(brutas['Participantes Ativ. Coletiva'], excl, 'participante', 'data');
+  }
+  function montar(origem) {
+    var wb = { SheetNames: [], Sheets: {} };
+    var ativ = filtrarAtividadesColetivasPorEquipe(origem['Participantes Ativ. Coletiva'], origem['Resumo Atividade Coletiva'], [eq]);
+    Object.keys(origem).forEach(function (nome) {
+      var linhas;
+      if (nome === 'Participantes Ativ. Coletiva' && ativ.part) linhas = ativ.part;
+      else if (nome === 'Resumo Atividade Coletiva' && ativ.rac) linhas = ativ.rac;
+      else linhas = filtrarLinhasPorEquipe(origem[nome], [eq]);
+      var key = suffixedName(nome);
+      wb.Sheets[key] = linhas;
+      wb.SheetNames.push(key);
+    });
+    return wb;
+  }
+  var wb = montar(fonte);
+  if (algumaPend) wb.todas = montar(brutas); // mesma estrutura do painel (listas que mostram todos)
   return wb;
 }
 
