@@ -3126,8 +3126,10 @@ export function evoTrackHTML(atual, anterior, domainMax, decimals, suffix, bands
     // que já foi superado, para não parecer que existe um teto/meta acima dela.
     var bOtimo = (bands || []).filter(function(b){ return b.classe==='Ótimo'; })[0];
     var pisoOtimo = bOtimo ? ' (&gt; '+fmtDec(bOtimo.from, bOtimo.from%1 ? 1 : 0)+suffix+')' : '';
-    var txtOtimo = 'Na faixa máxima: Ótimo'+pisoOtimo+'. Faixa aberta, sem próxima meta.';
-    metaLineHTML = '<div class="ov-evo-meta-line" title="'+txtOtimo.replace(/&gt;/g,'>')+'" style="text-align:center;font-size:10.5px;color:var(--ink-soft,#6b7a72);margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'
+    // Texto curto (cabe numa linha em notebook 1366px); a explicação completa fica no tooltip.
+    var txtOtimo = 'Faixa máxima: Ótimo'+pisoOtimo+' · sem próxima meta';
+    var dicaOtimo = 'Na faixa máxima: Ótimo'+pisoOtimo.replace(/&gt;/g,'>')+'. A faixa Ótimo é aberta para cima, então não há próxima meta de faixa.';
+    metaLineHTML = '<div class="ov-evo-meta-line" title="'+dicaOtimo+'" style="text-align:center;font-size:10.5px;color:var(--ink-soft,#6b7a72);margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'
       + '<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#2563EB;margin-right:4px;vertical-align:middle;"></span>'
       + txtOtimo + '</div>';
   }
