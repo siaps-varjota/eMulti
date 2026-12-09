@@ -56,7 +56,9 @@ function renderDashboardInterno(record, serieTendencia, performanceProfissionais
   renderAnalises(analisesData || null);
   document.getElementById('statusState').style.display = 'none';
   populateAnoQuadSelects();
-  document.getElementById('topEquipe').textContent = record.equipe || '—';
+  var topEq = document.getElementById('topEquipe');
+  topEq.textContent = record.equipe || '—';
+  topEq.title = record.equipe || '';
   document.getElementById('topPeriodo').textContent = record.periodo
     ? 'Período: ' + record.periodo.inicio + ' a ' + record.periodo.fim
     : '';

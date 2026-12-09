@@ -324,8 +324,11 @@
 
   var CSS = ''
     + '.dg-lampada{position:fixed;right:16px;bottom:16px;z-index:900;width:46px;height:46px;border:0;border-radius:50%;'
-    +   'background:#FBBF24;color:#451A03;box-shadow:0 6px 18px -4px rgba(16,42,67,.35);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:background .15s,transform .15s}'
-    + '.dg-lampada:hover{background:#FCD34D;transform:translateY(-1px)}'
+    // Botão discreto, na paleta do painel (fundo branco, borda suave, ícone âmbar); o amarelo
+    // cheio fica só no hover/foco, para não competir com os cartões de indicadores.
+    +   'background:#fff;color:#B45309;border:1px solid rgba(180,83,9,.22);box-shadow:0 4px 14px -6px rgba(16,42,67,.30);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:background .15s,color .15s,transform .15s,box-shadow .15s}'
+    + '.dg-lampada:hover,.dg-lampada:focus-visible{background:#FEF3C7;color:#92400E;transform:translateY(-1px);box-shadow:0 8px 20px -6px rgba(16,42,67,.35)}'
+    + '.dg-lampada:focus-visible{outline:2px solid #F59E0B;outline-offset:2px}'
     + '.dg-lampada svg{width:21px;height:21px}'
     + '.dg-balao{position:fixed;right:16px;bottom:16px;z-index:900;width:340px;max-width:calc(100vw - 32px);box-sizing:border-box;'
     +   'background:#fff;border:1px solid #FDE68A;border-radius:16px;box-shadow:0 4px 8px rgba(16,42,67,.08),0 24px 48px -16px rgba(16,42,67,.28);'

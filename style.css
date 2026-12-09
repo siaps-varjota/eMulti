@@ -1819,3 +1819,17 @@ body.painel-atualizando .main *{pointer-events:none;}
 /* Nota da projeção do M2 nos cards de meta (ações previstas até o fim do período) */
 .meta-proj-note{margin:8px 0 10px;padding:7px 10px;border-radius:10px;background:#F2F6FC;border:1px dashed #9DB4D6;color:#28466F;font-size:13px;line-height:1.45;}
 .meta-proj-note-mini{margin:6px 0 8px;font-size:12.5px;}
+
+/* =====================================================================
+   Notebooks (1280–1499px): a barra de abas cabe numa linha só, sem
+   rolagem escondida cortando "Gestão Estratégica". Cabeçalho: lista de
+   equipes longa corta com "…" (o texto inteiro fica no tooltip).
+   ===================================================================== */
+@media (max-width:1499px){
+  .tabbar .tab{padding:7px 11px;font-size:12.5px;}
+  .topbar-meta .eq{max-width:38vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+}
+@media (max-width:1299px){
+  .tabbar .tab{padding:7px 8px;font-size:12px;}
+  .topbar-left h1{font-size:24px;}
+}
