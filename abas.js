@@ -5,7 +5,7 @@
 // ======================================================================
 
 import { colPendencias, colUltimaAtualizacao, pessoasExcluidasPorPendencia, classificarDesempenho, monthShortLabel, CLASS_BANDS_M1, EQUIPES, OV_ICONS, PONTOS_POR_CLASSE, QUAD_LABELS, TOTAL_PROF_EMULTI_HEADER, profissionaisPorAtividade, avisarNomesProfissionaisSemMatch, addMonths, buildGauge, calcularJanelaPeriodo, calcularSerieTendencia, classificarM1, classificarM2, colIndex, colTotalProfEmulti, createMultiSelect, criarCalculadoraTotalProfEmulti, criarFiltroResponsavelEmulti, criarLigacaoAtividades, displayListName, ehProfissionalComparativoEmulti, equipeColIndex, linhaEntraNaEmulti, escapeHtml, estadoApp, filtrarLinhasPorEquipe, fmtBRDate, fmtDec, fmtInt, gaugeInterpretationHTML, gaugeLegendHTML, kpiPanelHTML, kpiPanelIcon, mesesDosQuadsSelecionadosUniao, nomeEhDaEmulti, normalizeText, ovIconHTML, ovLegendHTML, ovStatus, parseBRDate, pillHex, profissionaisRoster, quadShortLabel, sheetToRows, suffixedName, ultimoMesDosQuadsSelecionados, withinPeriod } from './nucleo.js';
-import { equipeLabelFromRaw, pdfComNumeracao, pdfLinhaProfissional, profissionalColIndex, slugifyFileName } from './listas.js';
+import { equipeLabelFromRaw, unidadeEsfFromRaw, pdfComNumeracao, pdfLinhaProfissional, profissionalColIndex, slugifyFileName } from './listas.js';
 import { latestRawSheets, latestWb } from './app.js';
 
 // ===== módulo: js/abas/profissionais.js =====
@@ -1394,7 +1394,7 @@ export function buscaAtivaCompute(){
         // profissionais daquele dia entram em ultimosProfs.
         if(!ps.ultima || d > ps.ultima){
           ps.ultima = d;
-          ps.equipe = iEquipe >= 0 ? equipeLabelFromRaw(r[iEquipe]) : '—';
+          ps.equipe = iEquipe >= 0 ? unidadeEsfFromRaw(r[iEquipe]) : '—'; // unidade ESF do atendimento (não a eMulti)
           ps.profissional = iProf >= 0 ? (profLinha || '—') : '—';
           ps.ultimosProfs = {};
           if(profLinha) ps.ultimosProfs[profLinha] = true;
@@ -3672,7 +3672,7 @@ function construirHistoricosPacientes(){
   // olhar a coluna: já é a mesma pra todo mundo (ver risco.push, mais
   // abaixo).
   var precisaSepararPorEquipe = estadoApp.analisesEquipes.length > 1;
-  var iEquipe = precisaSepararPorEquipe ? equipeColIndex(header) : -1;
+  var iEquipe = equipeColIndex(header); // também usado pra unidade ESF da última consulta
   // Nenhum quadrimestre marcado (padrão) = sem restrição de período,
   // olha pro histórico inteiro. 1+ marcados: só datas dentro de algum
   // desses quadrimestres entram no cálculo.
@@ -3716,6 +3716,8 @@ function construirHistoricosPacientes(){
     // uso em "risco de abandono", mais abaixo).
     if(!p.ultimaData || d.getTime() > p.ultimaData.getTime()){
       p.ultimaData = d;
+      // Unidade ESF onde foi a última consulta (coluna "Equipe" da lista de risco).
+      p.ultimaUnidade = iEquipe >= 0 ? unidadeEsfFromRaw(r[iEquipe]) : '';
       p.ultimaProfissionais = {};
       if(prof) p.ultimaProfissionais[prof] = true;
     } else if(d.getTime() === p.ultimaData.getTime() && prof){
@@ -3893,7 +3895,7 @@ export function calcularAnalises(){
       if(eA !== eB) return eA - eB;
       return a.localeCompare(b,'pt-BR');
     });
-    var equipeTxtKpi = equipeLabelUnica || Object.keys(p.equipes||{}).sort().join(' + ');
+    var equipeTxtKpi = (p.ultimaUnidade && p.ultimaUnidade !== '—') ? p.ultimaUnidade : (equipeLabelUnica || Object.keys(p.equipes||{}).sort().join(' + '));
     var ultima = p.datas[p.datas.length-1];
     var diasDesde = diffDias(ultima, hoje);
     var status = 'unica'; // 1 consulta só — entra em "Total no histórico", mas não nas demais contagens
