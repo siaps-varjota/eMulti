@@ -1249,6 +1249,21 @@ export function unidadeAgendaFromRaw(raw){
   }
   return equipeLabelFromRaw(raw);
 }
+// Unidade/equipe ESF onde o atendimento aconteceu, tirada do valor bruto
+// de "equipe_unidade" (ex.: "EMULTI PEDREIRA - ACAMPAMENTO" -> "Acampamento").
+// O trecho antes do " - " é a eMulti; o que vem depois é a unidade ESF.
+// Sem esse trecho (valor só com a eMulti), cai no rótulo da equipe.
+var PALAVRAS_MINUSCULAS_UNIDADE = {DA:1, DE:1, DO:1, DAS:1, DOS:1, E:1};
+export function unidadeEsfFromRaw(raw){
+  var s = String(raw||"").trim();
+  var m = s.match(/\s[-\u2013\u2014]\s*([^-\u2013\u2014]+)$/);
+  var u = m ? m[1].trim() : '';
+  if(!u) return equipeLabelFromRaw(raw);
+  return u.toLowerCase().split(/\s+/).map(function(w, i){
+    if(i > 0 && PALAVRAS_MINUSCULAS_UNIDADE[w.toUpperCase()]) return w;
+    return w.charAt(0).toUpperCase() + w.slice(1);
+  }).join(' ');
+}
 export function equipeLabelFromRaw(raw){
   var valor = normalizeText(raw);
   for(var i=0;i<EQUIPES.length;i++){
