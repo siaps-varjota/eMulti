@@ -1264,6 +1264,21 @@ export function unidadeEsfFromRaw(raw){
     return w.charAt(0).toUpperCase() + w.slice(1);
   }).join(' ');
 }
+// Chave da eMulti (centro/croata/pedreira) a partir do valor bruto de "equipe_unidade"
+// (ex.: "EMULTI PEDREIRA - ACAMPAMENTO" -> "pedreira"). Olha primeiro o trecho antes do " - "
+// (a eMulti), pra uma unidade ESF com nome parecido (ex.: "... - CENTRO") não trocar a eMulti.
+export function emultiKeyFromRaw(raw){
+  var s = String(raw||"");
+  var antes = s.split(/\s[-\u2013\u2014]\s*/)[0];
+  var partes = [normalizeText(antes), normalizeText(s)];
+  for(var j=0;j<partes.length;j++){
+    for(var i=0;i<EQUIPES.length;i++){
+      var kw = normalizeText(EQUIPES[i].matchKeyword || EQUIPES[i].suffix);
+      if(partes[j].indexOf(kw) !== -1) return EQUIPES[i].key;
+    }
+  }
+  return '';
+}
 export function equipeLabelFromRaw(raw){
   var valor = normalizeText(raw);
   for(var i=0;i<EQUIPES.length;i++){
@@ -1395,11 +1410,12 @@ var EQUIPE_PILLS = [
   {key:'croata', label:'EMULTI CROATÁ DOS MARTINS', kw:'CROATA'},
   {key:'pedreira', label:'EMULTI PEDREIRAS', kw:'PEDREIRA'}
 ];
-function equipePillsHtml(sk){
+// id (opcional): usado pela Busca-Ativa, cujas pills são ligadas em wireRiscoFiltros.
+function equipePillsHtml(sk, id){
   var ativa = listEquipePill[sk] || '';
-  return '<div class="list-equipe-pills" role="group" aria-label="Filtrar por equipe">'
+  return '<div class="list-equipe-pills"'+(id ? ' id="'+escapeHtml(id)+'"' : '')+' role="group" aria-label="Filtrar por equipe">'
     + EQUIPE_PILLS.map(function(p){
-        return '<button type="button" class="list-equipe-pill'+(p.key === ativa ? ' active' : '')+'" data-equipe-pill="'+p.key+'" aria-pressed="'+(p.key === ativa ? 'true' : 'false')+'">'+escapeHtml(p.label)+'</button>';
+        return '<button type="button" class="list-equipe-pill'+(p.key === ativa ? ' active' : '')+'" data-equipe-pill="'+p.key+'" data-equipe-label="'+escapeHtml(p.key ? p.label : '')+'" aria-pressed="'+(p.key === ativa ? 'true' : 'false')+'">'+escapeHtml(p.label)+'</button>';
       }).join('')
     + '</div>';
 }
@@ -1437,7 +1453,7 @@ function renderListCard(name, containerId){
     // Não usa a classe .list-card pra não cair nos tratadores genéricos
     // das listas da planilha (que dependem de listModel).
     return '<div class="card risco-list-card" data-list-card="'+escapeHtml(name)+'" data-state-key="'+escapeHtml(sk)+'">'
-      + '<div class="list-card-head"><h4>'+escapeHtml(displayListName(name))+'</h4></div>'
+      + '<div class="list-card-head"><h4>'+escapeHtml(displayListName(name))+'</h4>'+equipePillsHtml(sk, riscoCfgBusca(containerId).p+'EquipePills')+'</div>'
       + '<p class="footnote" style="margin:0 0 10px;line-height:1.5;">Pacientes com mais de 30 e até 120 dias sem atendimento, contados do fim do mês atual (quem está prestes a sair da janela do M1). "Consultas" conta só os atendimentos dos últimos 4 meses; "Dias restantes" é o que falta para completar 120 dias sem atendimento.</p>'
       + riscoTableHtml(cached.registros || [], riscoCfgBusca(containerId))
       + '</div>';
@@ -1624,7 +1640,13 @@ export function renderListsSection(containerId, names){
   // lista de risco de abandono).
   if(names.indexOf(buscaAtivaName) >= 0){
     var regsBusca = (estadoApp.latestSheets[buscaAtivaName] || {}).registros || [];
-    if(regsBusca.length) wireRiscoFiltros(regsBusca, [], false, regsBusca, riscoCfgBusca(containerId));
+    var skBusca = containerId + '::' + buscaAtivaName;
+    // Pills de eMulti: filtram pela eMulti do atendimento (emultiKey), não pelo texto da coluna Equipe,
+    // que mostra a unidade ESF. A escolha fica guardada por lista, como nas outras listas.
+    if(regsBusca.length) wireRiscoFiltros(regsBusca, [], false, regsBusca, Object.assign(riscoCfgBusca(containerId), {
+      pillsEmulti: true,
+      onEquipePill: function(k){ listEquipePill[skBusca] = k; }
+    }));
   }
 
   // Só o card da lista ativa (pill selecionada) fica visível — os

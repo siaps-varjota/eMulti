@@ -5,7 +5,7 @@
 // ======================================================================
 
 import { colPendencias, colUltimaAtualizacao, pessoasExcluidasPorPendencia, classificarDesempenho, monthShortLabel, CLASS_BANDS_M1, EQUIPES, OV_ICONS, PONTOS_POR_CLASSE, QUAD_LABELS, TOTAL_PROF_EMULTI_HEADER, profissionaisPorAtividade, avisarNomesProfissionaisSemMatch, addMonths, buildGauge, calcularJanelaPeriodo, calcularSerieTendencia, classificarM1, classificarM2, colIndex, colTotalProfEmulti, createMultiSelect, criarCalculadoraTotalProfEmulti, criarFiltroResponsavelEmulti, criarLigacaoAtividades, displayListName, ehProfissionalComparativoEmulti, equipeColIndex, linhaEntraNaEmulti, escapeHtml, estadoApp, filtrarLinhasPorEquipe, fmtBRDate, fmtDec, fmtInt, gaugeInterpretationHTML, gaugeLegendHTML, kpiPanelHTML, kpiPanelIcon, mesesDosQuadsSelecionadosUniao, nomeEhDaEmulti, normalizeText, ovIconHTML, ovLegendHTML, ovStatus, parseBRDate, pillHex, profissionaisRoster, quadShortLabel, sheetToRows, suffixedName, ultimoMesDosQuadsSelecionados, withinPeriod } from './nucleo.js';
-import { equipeLabelFromRaw, unidadeEsfFromRaw, pdfComNumeracao, pdfLinhaProfissional, profissionalColIndex, slugifyFileName } from './listas.js';
+import { equipeLabelFromRaw, unidadeEsfFromRaw, emultiKeyFromRaw, pdfComNumeracao, pdfLinhaProfissional, profissionalColIndex, slugifyFileName } from './listas.js';
 import { latestRawSheets, latestWb } from './app.js';
 
 // ===== módulo: js/abas/profissionais.js =====
@@ -1054,6 +1054,31 @@ export function wireRiscoFiltros(risco, kpiRegistros, temMediana, registrosTabel
 
   if(searchEl) searchEl.addEventListener('input', renderTabelaRisco);
 
+  // Pills de eMulti (Busca-Ativa): filtram por r.emultiKey (eMulti do atendimento), porque a
+  // coluna Equipe mostra a unidade ESF. O PDF/Excel passam a levar o nome da eMulti escolhida.
+  var pillsEl = cfg.pillsEmulti ? document.getElementById(P+'EquipePills') : null;
+  var pillEmulti = '', pillEmultiLabel = '';
+  if(pillsEl){
+    var pillAtiva = pillsEl.querySelector('[data-equipe-pill].active');
+    pillEmulti = pillAtiva ? pillAtiva.getAttribute('data-equipe-pill') : '';
+    pillEmultiLabel = pillAtiva ? pillAtiva.getAttribute('data-equipe-label') : '';
+    var equipeLabelBase = cfg.equipeLabel;
+    cfg = Object.assign({}, cfg, {equipeLabel: function(){ return pillEmulti ? pillEmultiLabel : equipeLabelBase(); }});
+    pillsEl.querySelectorAll('[data-equipe-pill]').forEach(function(pill){
+      pill.addEventListener('click', function(){
+        pillEmulti = pill.getAttribute('data-equipe-pill') || '';
+        pillEmultiLabel = pill.getAttribute('data-equipe-label') || '';
+        pillsEl.querySelectorAll('[data-equipe-pill]').forEach(function(p){
+          var on = p === pill;
+          p.classList.toggle('active', on);
+          p.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+        if(cfg.onEquipePill) cfg.onEquipePill(pillEmulti);
+        renderTabelaRisco();
+      });
+    });
+  }
+
   // Filtro por coluna (Paciente/Equipe/Consultas/Última consulta/Dias sem
   // voltar): select da coluna + multisseleção de valores, mesmo padrão da
   // aba Listas — a multisseleção de valores fica desabilitada até uma
@@ -1126,6 +1151,7 @@ export function wireRiscoFiltros(risco, kpiRegistros, temMediana, registrosTabel
     var matchesColuna = (colIdxFiltro === null || !valoresColSelecionados.length)
       || valoresColSelecionados.indexOf(riscoColunasFiltraveis(cfg)[colIdxFiltro].getValor(r)) >= 0;
     var matchesSituacao = true;
+    if(pillEmulti && r.emultiKey !== pillEmulti) return false;
     if(statusFiltro === '2mais') matchesSituacao = r.totalConsultas >= 2;
     else if(statusFiltro === 'emDia') matchesSituacao = r.status === 'emDia';
     else if(statusFiltro === 'risco') matchesSituacao = r.status === 'risco';
@@ -1395,6 +1421,7 @@ export function buscaAtivaCompute(){
         if(!ps.ultima || d > ps.ultima){
           ps.ultima = d;
           ps.equipe = iEquipe >= 0 ? unidadeEsfFromRaw(r[iEquipe]) : '—'; // unidade ESF do atendimento (não a eMulti)
+          ps.emultiKey = iEquipe >= 0 ? emultiKeyFromRaw(r[iEquipe]) : ''; // eMulti do atendimento (pills de eMulti)
           ps.profissional = iProf >= 0 ? (profLinha || '—') : '—';
           ps.ultimosProfs = {};
           if(profLinha) ps.ultimosProfs[profLinha] = true;
@@ -1422,7 +1449,7 @@ export function buscaAtivaCompute(){
       var ultimaDiaZero = new Date(p.ultima.getFullYear(), p.ultima.getMonth(), p.ultima.getDate());
       var diasAteFimMes = Math.round((fimMes - ultimaDiaZero) / MS_DIA);
       var diasReais = Math.round((hojeDiaZero - ultimaDiaZero) / MS_DIA);
-      return {nome:p.nome, count:p.countPeriodo, ultima:p.ultima, diasAteFimMes:diasAteFimMes, diasReais:diasReais, equipe:p.equipe, profissional:p.profissional,
+      return {nome:p.nome, count:p.countPeriodo, ultima:p.ultima, diasAteFimMes:diasAteFimMes, diasReais:diasReais, equipe:p.equipe, emultiKey:p.emultiKey || '', profissional:p.profissional,
         ultimosProfs:p.ultimosProfs, profsJanela:p.profsJanela, consultasPorProf:p.consultasPorProf, ultimaDataPorProf:p.ultimaDataPorProf,
         pendencias:(pendPorNome[p.nome.toUpperCase()]||{}).pv || '', ultimaAtualizacao:(pendPorNome[p.nome.toUpperCase()]||{}).uv || null, ultimaAtualizacaoTxt:(pendPorNome[p.nome.toUpperCase()]||{}).utxt || ''};
     })
@@ -1480,6 +1507,7 @@ export function buscaAtivaCompute(){
       profissionalUltimo: principal || p.profissional || '—',
       outrosProfissionais: outros, ultimoProfissionais: ultimos, todosProfissionais: todos,
       equipe: p.equipe || '—',
+      emultiKey: p.emultiKey || '',
       // Dias que faltam pra completar 120 dias sem atendimento (saída da janela do M1).
       diasRestantes: Math.max(0, 120 - p.diasReais),
       ultimaColetiva: ultimaColetivaPorNome[p.nome.toUpperCase()] || null,
