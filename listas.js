@@ -17,6 +17,13 @@ function fonteListas(){ return estadoApp.listasSheets || estadoApp.latestSheets 
 function pessoasAtendidasDaLista(sk){
   return pessoasAtendidasParaMeses(listMonthFilters[sk] || [], fonteListas(), listEquipePill[sk] || '');
 }
+// Novas pessoas: histórico inteiro da eMulti da pill (o filtro Mês só escolhe o mês de entrada).
+function novasPessoasDaLista(sk){
+  return novasPessoasParaLista(fonteListas(), listEquipePill[sk] || '');
+}
+function ehListaCalculadaPorPill(name){
+  return name === suffixedName("Pessoas atendidas") || name === suffixedName("Novas pessoas");
+}
 
 // ===== módulo: js/pdf/pdf-listas.js =====
 // ======================================================================
@@ -892,7 +899,7 @@ export function pessoasAtendidasParaMeses(monthValues, fonte, emultiKey){
     }
   }
   function novaPessoa(nome){
-    return {nome:nome, at:0, part:0, datas:[], profissionais:{}, infoPorProf:{}, ultimaData:null, ultimoTipo:null, ultimoProfissionalPrincipal:null, atEmulti:0, ultAgData:null, ultAgProf:'', ultAgUnid:'', mesesAg:{}, mesSiaps:'', mesSiapsData:null, pendencias:'', pendenciasData:null, ultAtualiz:'', ultAtualizEvt:null, ultAtualizTs:0, idadeVal:'', idadeNasc:null, idadeData:null, ultEquipe:'', ultEquipeData:null};
+    return {nome:nome, at:0, part:0, datas:[], profissionais:{}, infoPorProf:{}, ultimaData:null, ultimoTipo:null, ultimoProfissionalPrincipal:null, atEmulti:0, ultAgData:null, ultAgProf:'', ultAgUnid:'', mesesAg:{}, mesSiaps:'', mesSiapsData:null, pendencias:'', pendenciasData:null, ultAtualiz:'', ultAtualizEvt:null, ultAtualizTs:0, idadeVal:'', idadeNasc:null, idadeData:null, ultEquipe:'', ultEquipeData:null, entData:null, entTipos:{}, entProf:'', entEquipe:''};
   }
   // Equipe/Unidade da pessoa = a do evento mais recente (Atendimento ou Participação em Atividade
   // Coletiva) que tenha equipe preenchida; em empate de data, vale a que apareceu primeiro.
@@ -902,6 +909,18 @@ export function pessoasAtendidasParaMeses(monthValues, fonte, emultiKey){
       p.ultEquipe = equipe;
       if(d) p.ultEquipeData = d;
     }
+  }
+  // Entrada (lista Novas pessoas): o PRIMEIRO evento da pessoa (Atendimento ou Participação em Atividade
+  // Coletiva). No mesmo dia com os dois tipos, guarda os dois.
+  function registrarEntrada(p, d, tipo, prof, equipe){
+    if(!d) return;
+    var t = d.getTime();
+    if(!p.entData || t < p.entData.getTime()){
+      p.entData = d; p.entTipos = {}; p.entProf = ''; p.entEquipe = '';
+    } else if(t !== p.entData.getTime()) return;
+    p.entTipos[tipo] = true;
+    if(prof && (!p.entProf || prioridadeMenor(prof, p.entProf) < 0)) p.entProf = prof;
+    if(equipe && !p.entEquipe) p.entEquipe = equipe;
   }
   // "MÊS SIAPS": última coluna das abas Atendimentos e Participantes Ativ. Coletiva. A pessoa mostra o
   // valor do evento mais recente que tenha o campo preenchido (mesma regra da Equipe); em empate de
@@ -1005,6 +1024,7 @@ export function pessoasAtendidasParaMeses(monthValues, fonte, emultiKey){
         if(iUAAt >= 0) registrarUltAtualiz(p, d, r[iUAAt]);
         if(cIdAt) registrarIdade(p, d, r[cIdAt.idx], cIdAt.nasc);
         var prof = iProfAt >= 0 ? String(r[iProfAt]||"").trim() : '';
+        registrarEntrada(p, d, TIPO_EVENTO_ATENDIMENTO, prof, iUnidAt >= 0 ? String(r[iUnidAt]||'').trim() : '');
         if(prof){
           registrarProf(p, prof, d, TIPO_EVENTO_ATENDIMENTO);
           atualizarUltimoGeral(p, d, TIPO_EVENTO_ATENDIMENTO, prof);
@@ -1063,6 +1083,7 @@ export function pessoasAtendidasParaMeses(monthValues, fonte, emultiKey){
           if(prof){ registrarProf(p, prof, d, TIPO_EVENTO_PARTICIPACAO); profsDoEvento.push(prof); }
         });
         if(profsDoEvento.length) atualizarUltimoGeral(p, d, TIPO_EVENTO_PARTICIPACAO, profsDoEvento[0]);
+        registrarEntrada(p, d, TIPO_EVENTO_PARTICIPACAO, profsDoEvento[0] || '', iPEquipe >= 0 ? String(r[iPEquipe]||'').trim() : '');
       });
     }
   }
@@ -1146,11 +1167,40 @@ export function pessoasAtendidasParaMeses(monthValues, fonte, emultiKey){
       row.ultimoProfissionalAgenda = p.ultAgProf || '';
       row.ultimaUnidadeAgenda = p.ultAgUnid || '';
       row.mesesAtendimentoAgenda = Object.keys(p.mesesAg).sort();
+      row.entrada = p.entData ? {data:p.entData, tipos:p.entTipos, prof:p.entProf, equipe:p.entEquipe} : null;
       row.ultimoAtendimentoAgendaISO = p.ultAgData
         ? p.ultAgData.getFullYear()+'-'+('0'+(p.ultAgData.getMonth()+1)).slice(-2)+'-'+('0'+p.ultAgData.getDate()).slice(-2)
         : '';
       return row;
     })
+  };
+}
+
+// ---------- Novas pessoas ----------
+// Quem entrou na eMulti: a data de entrada é o PRIMEIRO contato da pessoa (primeiro atendimento individual
+// ou primeira participação em atividade coletiva) em todo o histórico das planilhas. Com uma pill de
+// eMulti marcada, vale o primeiro contato com AQUELA eMulti. O filtro Mês da lista escolhe o mês de
+// entrada; "Entrada por" diz se foi por atendimento, por atividade coletiva ou pelos dois no mesmo dia.
+// Atendimentos / Participantes / Total contam o histórico inteiro da pessoa (na eMulti da pill).
+// Obs.: no mês mais antigo com dados, todo mundo aparece como "novo" (não há histórico antes dele).
+export var ENTRADA_ATENDIMENTO = 'Atendimento';
+export var ENTRADA_COLETIVA = 'Ativ. Coletiva';
+export var ENTRADA_AMBOS = 'Atendimento e Ativ. Coletiva';
+export function novasPessoasParaLista(fonte, emultiKey){
+  var base = pessoasAtendidasParaMeses([], fonte, emultiKey);
+  var rows = base.rows.filter(function(r){ return r.entrada && r.entrada.data; })
+    .sort(function(a, b){ return b.entrada.data - a.entrada.data || String(a[0]).localeCompare(String(b[0]), 'pt-BR'); })
+    .map(function(r){
+      var e = r.entrada;
+      var at = !!e.tipos[TIPO_EVENTO_ATENDIMENTO], col = !!e.tipos[TIPO_EVENTO_PARTICIPACAO];
+      var por = (at && col) ? ENTRADA_AMBOS : (at ? ENTRADA_ATENDIMENTO : ENTRADA_COLETIVA);
+      // Nome, Idade, Data de entrada, Entrada por, Equipe (unidade ESF do 1º contato), Profissional do 1º contato,
+      // Atendimentos, Participantes Ativ. Coletiva, Total, Pendências.
+      return [r[0], r[1], fmtBRDate(e.data), por, e.equipe ? unidadeEsfFromRaw(e.equipe) : '—', e.prof || '—', r[2], r[3], r[4], r[8]];
+    });
+  return {
+    headers: ["Nome","Idade","Data de entrada","Entrada por","Equipe","Profissional","Atendimentos","Participantes Ativ. Coletiva","Total","Pendências"],
+    rows: rows
   };
 }
 
@@ -1453,12 +1503,16 @@ function renderListCard(name, containerId){
   // buscaAtivaCompute — sem filtro de mês próprio, pois a janela (31 a
   // 120 dias sem atendimento, contados do fim do mês atual) já é fixa.
   var isBuscaAtiva = (name === suffixedName("Busca-Ativa"));
+  // "Novas pessoas": calculada aqui (ver novasPessoasParaLista); o filtro Mês é o mês de entrada.
+  var isNovasPessoas = (name === suffixedName("Novas pessoas"));
   var cached = isPessoasAtendidas
     ? pessoasAtendidasDaLista(sk)
     : isBuscaAtiva
       ? buscaAtivaCompute(fonteListas(), EQUIPES)
-      : fonteListas()[name];
-  if(isPessoasAtendidas || isBuscaAtiva) fonteListas()[name] = cached;
+      : isNovasPessoas
+        ? novasPessoasDaLista(sk)
+        : fonteListas()[name];
+  if(isPessoasAtendidas || isBuscaAtiva || isNovasPessoas) fonteListas()[name] = cached;
   var body;
   var hasTable = false;
   if(!cached){
@@ -1476,11 +1530,11 @@ function renderListCard(name, containerId){
       + '<p class="footnote" style="margin:0 0 10px;line-height:1.5;">Pacientes com mais de 30 e até 120 dias sem atendimento, contados do fim do mês atual (quem está prestes a sair da janela do M1). "Consultas" conta só os atendimentos dos últimos 4 meses; "Dias restantes" é o que falta para completar 120 dias sem atendimento.</p>'
       + riscoTableHtml(cached.registros || [], riscoCfgBusca(containerId))
       + '</div>';
-  } else if(!cached.rows.length && !isPessoasAtendidas){
+  } else if(!cached.rows.length && !isPessoasAtendidas && !isNovasPessoas){
     body = '<div class="list-placeholder">Esta lista está vazia.</div>';
   } else {
     hasTable = true;
-    var dateColIdx = dateColIndexForList(cached.headers);
+    var dateColIdx = isNovasPessoas ? cached.headers.indexOf('Data de entrada') : dateColIndexForList(cached.headers);
     listDateColIdx[sk] = dateColIdx;
     var idxsProfNumerados = colsProfissionaisNumerados(cached.headers);
     // Coluna "Profissional" de "Pessoas Atendidas" (isPessoasAtendidas):
@@ -1545,6 +1599,7 @@ function renderListCard(name, containerId){
         + '<div class="ms-wrap" data-month-filter="'+escapeHtml(name)+'" data-state-key="'+escapeHtml(sk)+'"'+(isPessoasAtendidas ? ' data-computed-months="1"' : '')+'></div></div>'
       : '';
     body = '<p class="list-meta">'+fmtInt(cached.rows.length)+(cached.rows.length===1?' linha':' linhas')+'</p>'
+      + (isNovasPessoas ? '<p class="footnote" style="margin:0 0 10px;line-height:1.5;">Pessoas cujo primeiro contato com a eMulti (primeiro atendimento ou primeira participação em atividade coletiva) foi no mês escolhido. "Entrada por" mostra como a pessoa entrou. Com uma eMulti marcada, vale o primeiro contato com ela. No mês mais antigo da planilha todo mundo aparece como novo, porque não há histórico anterior.</p>' : '')
       + '<div class="list-filters" data-list-filters="'+escapeHtml(name)+'">'+monthFilterHtml+filterPairsHtml+'</div>'
       + '<input class="list-search" type="text" placeholder="Filtrar nesta lista…" data-filter-key="'+escapeHtml(name)+'">'
       + (idxsDataExtra.length
@@ -1655,6 +1710,10 @@ export function renderListsSection(containerId, names){
   var buscaAtivaName = suffixedName("Busca-Ativa");
   if(names.indexOf(buscaAtivaName) >= 0){
     fonteListas()[buscaAtivaName] = buscaAtivaCompute(fonteListas(), EQUIPES);
+  }
+  var novasPessoasName = suffixedName("Novas pessoas");
+  if(names.indexOf(novasPessoasName) >= 0){
+    fonteListas()[novasPessoasName] = novasPessoasDaLista(containerId + '::' + novasPessoasName);
   }
   el.innerHTML = relatedListsPillsHtml(containerId, names) + names.map(function(n){ return renderListCard(n, containerId); }).join('');
   // Liga filtros/ordenação/PDF/Excel da Busca-Ativa (tabela no formato da
@@ -1839,7 +1898,7 @@ export function renderListsSection(containerId, names){
     var view = [];
     var pillEq = EQUIPE_PILLS.filter(function(p){ return p.key === (listEquipePill[listKey] || ''); })[0];
     // Pessoas atendidas já é recalculada só com os eventos da eMulti da pill (pessoasAtendidasDaLista).
-    var kwEquipe = (pillEq && listName !== suffixedName("Pessoas atendidas")) ? pillEq.kw : '';
+    var kwEquipe = (pillEq && !ehListaCalculadaPorPill(listName)) ? pillEq.kw : '';
     var idxEquipe = (kwEquipe && cached && cached.headers) ? equipeColIndex(cached.headers) : -1;
     m.rows.forEach(function(row){
       if(kwEquipe && idxEquipe >= 0){
@@ -2205,8 +2264,8 @@ export function renderListsSection(containerId, names){
         });
         // Pessoas atendidas: recalcula só com os atendimentos/participações da eMulti escolhida.
         var nomeLista = card.getAttribute('data-list-card');
-        if(nomeLista === suffixedName("Pessoas atendidas") && listModel[sk]){
-          var novoPessoas = pessoasAtendidasDaLista(sk);
+        if(ehListaCalculadaPorPill(nomeLista) && listModel[sk]){
+          var novoPessoas = nomeLista === suffixedName("Novas pessoas") ? novasPessoasDaLista(sk) : pessoasAtendidasDaLista(sk);
           fonteListas()[nomeLista] = novoPessoas;
           listModel[sk] = construirModeloLista(nomeLista, novoPessoas, listModel[sk], sk);
         }
