@@ -2760,6 +2760,9 @@ export function calcularMetasQuadrimestre(numerador, denominador, thresholds, un
     return {extra: dias > 0 ? Math.round(proj.porDia * dias) : 0, ate: fim, rotulos: []};
   }
   var projecaoInfo = null;
+  // M2 de hoje (antes da projeção), para comparar com o previsto no texto da margem segura.
+  var m2Hoje = !isM2 ? null : (janelas ? mediaRazaoJanelas(janelas, 0, true, true)
+    : (denominador > 0 ? (numerador||0)/denominador*100 : null));
   if(proj){
     if(janelas){
       var maior = null;
@@ -2775,7 +2778,13 @@ export function calcularMetasQuadrimestre(numerador, denominador, thresholds, un
       var r1 = extraAte(fimP);
       if(r1.extra > 0){ denominador = (denominador||0) + r1.extra; projecaoInfo = r1; }
     }
-    if(projecaoInfo){ projecaoInfo = Object.assign({}, projecaoInfo, {porDia: proj.porDia, base: proj.base}); }
+    if(projecaoInfo){
+      // M2 previsto no fim do período: as ações compartilhadas ficam como estão e o
+      // denominador já inclui as ações realizadas previstas.
+      var m2Previsto = janelas ? mediaRazaoJanelas(janelas, 0, true, true)
+        : (denominador > 0 ? (numerador||0)/denominador*100 : null);
+      projecaoInfo = Object.assign({}, projecaoInfo, {porDia: proj.porDia, base: proj.base, m2Hoje: m2Hoje, m2Previsto: m2Previsto});
+    }
   }
   // Quanto falta para o resultado ficar ACIMA de `valor` (fração no M2, razão no M1).
   function faltaPara(valor){
@@ -2811,6 +2820,7 @@ export function calcularMetasQuadrimestre(numerador, denominador, thresholds, un
     }
     return {
       seguro: seguro,
+      projecao: projecaoInfo,
       label: t.label, color: t.color, unidade: unidade, unidadeFaltam: unidadeFaltam || unidade,
       alvo: alvo,
       atual: numerador||0,
@@ -2863,6 +2873,21 @@ function margemSeguraHTML(c, cls){
       : '';
   }
   var qm = faltaPorMesTexto(sg.porMes, c.pct);
+  // M2 com projeção: o que falta é para o M2 PREVISTO no fim do período (com as ações realizadas
+  // que ainda vão entrar no denominador), não para o M2 de hoje. Deixa isso explícito, senão
+  // parece que pede margem que já foi atingida (ex.: hoje 5,22%, previsto 5,12%).
+  var p = c.projecao;
+  if(c.pct && p && p.m2Previsto != null){
+    var ate = p.ate ? fmtBRDate(p.ate) : 'o fim do período';
+    var hoje = p.m2Hoje != null ? fmtDec(p.m2Hoje, 2)+'%' : null;
+    return '<p class="'+cls+'">🛡️ '
+      + (hoje ? 'Hoje o M2 está em <b>'+hoje+'</b>, mas c' : 'C')
+      + 'om as ações previstas até '+ate+' ele deve fechar em <b>'+fmtDec(p.m2Previsto, 2)+'%</b>'
+      + (c.faltam<=0 ? ' (faixa mantida, mas perto do limite)' : '')+'. '
+      + 'Para fechar acima da margem segura (<b>'+sg.texto+'</b>), faltam <b>'+fmtInt(sg.faltam)+'</b> '+escapeHtml(c.unidadeFaltam)
+      + ' compartilhadas'
+      + (qm ? ' no total.<br><span class="mq-tier-permes">'+qm+'</span>' : '.')+'</p>';
+  }
   return '<p class="'+cls+'">🛡️ '+(c.faltam<=0 ? 'Faixa atingida, mas perto do limite. ' : '')
     + 'Para uma margem segura (<b>'+sg.texto+'</b>), faltam <b>'+fmtInt(sg.faltam)+'</b> '+escapeHtml(c.unidadeFaltam)
     + (qm ? ' no total.<br><span class="mq-tier-permes">'+qm+'</span>' : '.')+'</p>';
@@ -3005,7 +3030,7 @@ export function faltaMediaJanelas(janelas, alvo, somaNoDen, pct){
     function razao(k){ return (num+k)/(somaNoDen ? den+k : den); }
     while(razao(x) < t - EPS) x++;
     while(x>0 && razao(x-1) >= t - EPS) x--;
-    if(x > 0){ porMes.push({mes:it.mes, add:x, destino:t*esc}); total += x; }
+    if(x > 0){ porMes.push({mes:it.mes, add:x, destino:t*esc, antes:razao(0)*esc, projetado:it.j.extraProjetado > 0}); total += x; }
   });
   if(!(total > 0)) return null;
   return {faltam:total, janelas:N, porMes:porMes};
@@ -3066,7 +3091,8 @@ function faltaMediaJanelasSobrepostas(js, A, somaNoDen, esc){
     abertos.forEach(function(b2){ if(idx[b2] <= idx[a] && idx[a]-idx[b2] <= 3) s += add[b2]; });
     var tambem = [];
     js.forEach(function(j, i){ if(idx[i] > idx[a] && idx[i]-idx[a] <= 3) tambem.push(j.mes || ''); });
-    porMes.push({mes:js[a].mes, add:add[a], destino:razao(a, s)*esc, tambem:tambem});
+    porMes.push({mes:js[a].mes, add:add[a], destino:razao(a, s)*esc, tambem:tambem,
+      antes:razao(a, 0)*esc, projetado:js[a].extraProjetado > 0});
   });
   if(!(total > 0)) return null;
   return {faltam:total, janelas:N, porMes:porMes, divisao:divisaoEntreAbertos(js, idx, abertos, A, somaNoDen, esc, total, porMes)};
@@ -3113,7 +3139,10 @@ export function faltaPorMesTexto(porMes, pct){
     var dest = pct ? fmtDecMeta(m.destino)+'%'
       : m.destino.toLocaleString('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:2});
     var tb = (m.tambem && m.tambem.length) ? ', conta também em '+m.tambem.map(escapeHtml).join('/') : '';
-    return escapeHtml(m.mes)+' +'+fmtInt(m.add)+' (→ '+dest+tb+')';
+    // M2 com projeção: mostra de onde o mês parte (já com as ações previstas), pra não parecer
+    // que o destino é o valor de hoje. Ex.: "Dez +6 (previsto 6,5% → 6,8%)".
+    var de = (pct && m.antes != null) ? (m.projetado ? 'previsto ' : '')+fmtDecMeta(m.antes)+'% ' : '';
+    return escapeHtml(m.mes)+' +'+fmtInt(m.add)+' ('+de+'→ '+dest+tb+')';
   }).join(' · ');
 }
 
