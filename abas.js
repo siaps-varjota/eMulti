@@ -647,20 +647,21 @@ export function gerarPdfRisco(risco, totalGeral, profSel, cfg){
   y += 16;
   y = pdfLinhaProfissional(doc, 'Profissional (última consulta)', profSel && profSel.ultima, margin, y, pageWidth-margin*2);
   y = pdfLinhaProfissional(doc, 'Profissional (qualquer consulta)', profSel && profSel.qualquer, margin, y, pageWidth-margin*2);
+  if(profSel && profSel.coluna) y = pdfLinhaProfissional(doc, profSel.coluna.label, profSel.coluna.valores, margin, y, pageWidth-margin*2);
   doc.setFont('helvetica','normal');
   doc.setFontSize(9);
   doc.setTextColor(81,96,90);
   doc.text(cfg.descricaoPdf, margin, y, {maxWidth: pageWidth-margin*2});
   y += 22;
-  doc.text(fmtInt(risco.length)+(risco.length===1?' paciente no total':' pacientes no total')+(filtroAtivo ? ' (filtro de profissional/busca aplicado — total geral sem filtro: '+fmtInt(totalGeral)+')' : '')+'.', margin, y, {maxWidth: pageWidth-margin*2});
+  doc.text(fmtInt(risco.length)+(risco.length===1?' paciente no total':' pacientes no total')+(filtroAtivo ? ' (filtro aplicado — total geral sem filtro: '+fmtInt(totalGeral)+')' : '')+'.', margin, y, {maxWidth: pageWidth-margin*2});
   y += 10;
 
   var linhasRisco = risco.map(function(r){
     var linha = [r.nome, r.profissional, r.equipe, fmtInt(r.totalConsultas), fmtBRDate(r.ultima), fmtInt(r.diasDesde)+' dias'];
-    if(cfg.comPendencias) linha.push(r.pendencias || '—', textoUltAtualiz(r));
+    if(cfg.comPendencias) linha.push(r.ultimaColetiva ? fmtBRDate(r.ultimaColetiva) : '—', r.pendencias || '—', textoUltAtualiz(r));
     return linha;
   });
-  var tabelaRisco = pdfComNumeracao(['Paciente','Profissional','Equipe','Consultas','Última consulta','Dias sem voltar'].concat(cfg.comPendencias ? ['Pendências','Última atualização'] : []), linhasRisco, linhasRisco.length > 999 ? 36 : 30);
+  var tabelaRisco = pdfComNumeracao(['Paciente','Profissional','Equipe','Consultas','Última consulta','Dias sem voltar'].concat(cfg.comPendencias ? ['Última part. coletiva','Pendências','Última atualização'] : []), linhasRisco, linhasRisco.length > 999 ? 36 : 30);
   doc.autoTable({
     startY: y+6,
     head: [tabelaRisco.head],
@@ -762,8 +763,12 @@ var RISCO_COLUNAS_FILTRAVEIS = [
       if(d <= 60) return '31 a 60 dias';
       if(d <= 90) return '61 a 90 dias';
       return 'Mais de 90 dias';
-    }}
+    }},
+  // Mesmo padrão da "Última consulta": escolhe uma ou mais datas (em ordem
+  // cronológica). Quem nunca participou aparece como "Sem participação coletiva".
+  {label:'Última participação coletiva', isDate:true, getValor: function(r){ return r.ultimaColetiva ? fmtBRDate(r.ultimaColetiva) : SEM_COLETIVA_TXT; }}
 ];
+var SEM_COLETIVA_TXT = 'Sem participação coletiva';
 // Na Busca-Ativa entram também Pendências e Última atualização.
 var RISCO_COLUNAS_FILTRAVEIS_PEND = RISCO_COLUNAS_FILTRAVEIS.concat([
   {label:'Pendências', getValor: function(r){ return r.pendencias || ''; }},
@@ -1030,7 +1035,7 @@ export function wireRiscoFiltros(risco, kpiRegistros, temMediana, registrosTabel
   // exibidas na tabela), pra buscar sobre os DADOS reais — e não só
   // sobre o texto já renderizado na tela, que só cobre os 40 visíveis.
   function textoBusca(r){
-    return [r.nome, r.profissional, r.equipe, fmtInt(r.totalConsultas), fmtBRDate(r.ultima), fmtInt(r.diasDesde)+' dias']
+    return [r.nome, r.profissional, r.equipe, fmtInt(r.totalConsultas), fmtBRDate(r.ultima), fmtInt(r.diasDesde)+' dias', r.ultimaColetiva ? fmtBRDate(r.ultimaColetiva) : '']
       .join(' ').toLowerCase();
   }
 
@@ -1250,9 +1255,19 @@ export function wireRiscoFiltros(risco, kpiRegistros, temMediana, registrosTabel
   }
   renderTabelaRisco();
 
+  // Filtro por coluna ativo (ex.: Última participação coletiva → datas
+  // escolhidas), pra aparecer no cabeçalho do PDF.
+  function colunaFiltroAtual(){
+    var v = colSelectEl ? (colSelectEl.value || '') : '';
+    if(v.indexOf('col:') !== 0 || !colValMs) return null;
+    var valores = colValMs.getSelected();
+    if(!valores.length) return null;
+    return {label: riscoColunasFiltraveis(cfg)[parseInt(v.slice(4), 10)].label, valores: valores};
+  }
   if(btnPdf) btnPdf.addEventListener('click', function(){ gerarPdfRisco(riscoFiltrado, todos.length, {
     ultima: profMs ? profMs.getSelected() : [],
-    qualquer: profAnyMs ? profAnyMs.getSelected() : []
+    qualquer: profAnyMs ? profAnyMs.getSelected() : [],
+    coluna: colunaFiltroAtual()
   }, cfg); });
   if(btnXlsx) btnXlsx.addEventListener('click', function(){ gerarExcelRisco(riscoFiltrado, todos.length, cfg); });
 }
