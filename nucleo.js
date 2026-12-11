@@ -2142,7 +2142,7 @@ export function init_nucleo_dados(){
 
 // ---------- Listas complementares ----------
 // As abas M1 e M2 mostram as MESMAS 7 tabelas, na mesma ordem.
-function listasComplementaresNomes(){ return ["Atendimentos", "Participantes Ativ. Coletiva", "Pessoas atendidas", "Busca-Ativa", "Resumo Reuniões", "Resumo Atividade Coletiva"].map(suffixedName); }
+function listasComplementaresNomes(){ return ["Atendimentos", "Participantes Ativ. Coletiva", "Pessoas atendidas", "Novas pessoas", "Busca-Ativa", "Resumo Reuniões", "Resumo Atividade Coletiva"].map(suffixedName); }
 
 export function m1ListNames(){ return listasComplementaresNomes(); }
 
