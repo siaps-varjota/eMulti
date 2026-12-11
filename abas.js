@@ -717,7 +717,8 @@ export var RISCO_CFG_BUSCA = {
   vazio:'Nenhum paciente na janela de busca ativa no momento (mais de 30 e até 120 dias sem atendimento, considerando o fim do mês atual).',
   vazioPdf:'Não há pacientes pra exportar (nenhum paciente na janela de busca ativa com o filtro atual).',
   descricaoPdf:'Pacientes com mais de 30 e até 120 dias sem atendimento (contados do fim do mês atual), ainda dentro da janela do M1. "Consultas" conta só os atendimentos dos últimos 4 meses; "Dias restantes" é o que falta para completar 120 dias sem atendimento.',
-  equipeLabel: function(){ return estadoApp.currentEquipes.map(function(e){ return e.label; }).join(' + '); },
+  // Busca-Ativa não segue o filtro de equipe do topo: sem pill marcada, são todas as eMulti.
+  equipeLabel: function(){ return 'Todas as eMulti'; },
   comPendencias:true, // acrescenta as colunas "Pendências" e "Última atualização"
   situacaoTxt:'Busca ativa',
   acaoTxt:'Contato ativo (telefone/visita) para reagendar',
@@ -1356,7 +1357,11 @@ export function diasBucketLabel(raw){
 // Critério de ordenação: 1º a data da última consulta, da mais antiga
 // pra mais atual (quem está mais atrasado aparece primeiro); em caso de
 // empate na data, 2º critério é a quantidade de consultas, crescente.
-export function buscaAtivaCompute(){
+// fonte: cache de exibição a usar (padrão latestSheets); equipes: eMulti da última participação em
+// atividade coletiva (padrão: as do topo). As listas relacionadas passam listasSheets + todas as eMulti.
+export function buscaAtivaCompute(fonte, equipes){
+  fonte = fonte || estadoApp.latestSheets;
+  equipes = equipes || estadoApp.currentEquipes;
   // Janela de referência da Busca-Ativa: os mesmos JANELA_MESES (4)
   // meses usados pelo M1/M2, terminando no mês ATUAL (não no mês
   // filtrado no topo da página — a Busca-Ativa não tem filtro de mês
@@ -1386,7 +1391,7 @@ export function buscaAtivaCompute(){
       if(raw && t >= o.ut){ o.ut = t; o.uv = parseBRDate(raw); o.utxt = raw; }
     });
   });
-  var atCached = estadoApp.latestSheets[suffixedName("Atendimentos")];
+  var atCached = fonte[suffixedName("Atendimentos")];
   if(atCached){
     var iData = colIndex(atCached.headers, "data_hora");
     var iNome = colIndex(atCached.headers, "nome");
@@ -1467,7 +1472,7 @@ export function buscaAtivaCompute(){
   // equipe(s) do topo.
   var ultimaColetivaPorNome = {};
   (function(){
-    var pr = filtrarLinhasPorEquipe(sheetToRows(latestRawSheets["Participantes Ativ. Coletiva"] || []), estadoApp.currentEquipes);
+    var pr = filtrarLinhasPorEquipe(sheetToRows(latestRawSheets["Participantes Ativ. Coletiva"] || []), equipes);
     var h = pr[0] || [];
     var iN = colIndex(h, "participante"), iD = colIndex(h, "data");
     if(iN < 0 || iD < 0) return;
@@ -1522,9 +1527,15 @@ export function buscaAtivaCompute(){
 }
 
 export function populateSheetsCache(wb){
+  estadoApp.latestSheets = montarSheetsCache(wb);
+}
+
+// Monta o cache de EXIBIÇÃO ({nomeAba: {headers, rows}}) de um workbook. Usado pra latestSheets
+// (filtrado pela equipe do topo) e pra listasSheets (todas as eMulti — listas relacionadas).
+export function montarSheetsCache(wb){
   // Listas usam a versão COMPLETA (com quem tem Óbito/Mudou-se em Pendências); indicadores usam wb filtrado.
   if(wb && wb.todas) wb = wb.todas;
-  estadoApp.latestSheets = {};
+  var cache = {};
   // Mapa ID da atividade -> total de profissionais da eMulti (calculado a
   // partir de Participantes Ativ. Coletiva) pra exibir a coluna "Total de
   // Profissionais da EMulti" nas duas listas.
@@ -1638,8 +1649,9 @@ export function populateSheetsCache(wb){
       var iEqSL = equipeColIndex(headers);
       if(iEqSL >= 0) dataRows = dataRows.filter(function(r){ return !respResumoForaDaEmulti(r) && linhaEntraNaEmulti(undefined, r[iEqSL]); });
     }
-    estadoApp.latestSheets[name] = {headers: headers, rows: dataRows};
+    cache[name] = {headers: headers, rows: dataRows};
   });
+  return cache;
 }
 
 // ===== módulo: js/abas/analises/render.js =====

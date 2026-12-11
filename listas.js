@@ -8,6 +8,16 @@ import { tipoCalculo, JANELA_MESES, mesesElapsedDosQuadsSelecionadosUniao, colPe
 import { ACAO_M2_FILTER_VALUE, DIAS_SEM_ATENDIMENTO_HEADER, FAIXAS_DIAS_SEM_ATENDIMENTO, PROF_EMULTI_FILTER_VALUE, riscoCfgBusca, buscaAtivaCompute, diasBucketLabel, profissionalBadgeHtml, riscoTableHtml, wireRiscoFiltros } from './abas.js';
 import { latestWb } from './app.js';
 
+// Dados das "Listas relacionadas" (abas M1/M2): todas as eMulti, independentes do filtro geral do topo
+// (Equipe / Equipe - Unidade) — ver construirWbListas em app.js. Cada lista filtra só pelos próprios
+// controles (pills de eMulti, Mês, filtros por coluna, busca). Sem esse cache (ainda não houve leitura
+// da planilha), cai no latestSheets.
+function fonteListas(){ return estadoApp.listasSheets || estadoApp.latestSheets || {}; }
+// Pessoas atendidas / Busca-Ativa calculadas para uma lista (chave container::lista), já com a pill de eMulti dela.
+function pessoasAtendidasDaLista(sk){
+  return pessoasAtendidasParaMeses(listMonthFilters[sk] || [], fonteListas(), listEquipePill[sk] || '');
+}
+
 // ===== módulo: js/pdf/pdf-listas.js =====
 // ======================================================================
 // pdf/pdf-listas.js
@@ -143,7 +153,9 @@ function coletarDadosLista(listName, card, acao){
 
   var totalLinhas = todasLinhas.length;
   var nomeExibicao = displayListName(listName);
-  var equipeLabel = estadoApp.currentEquipes.map(function(e){ return e.label; }).join(' + ');
+  // Equipe = a pill de eMulti marcada NA LISTA (o filtro geral do topo não vale pras listas).
+  var pillAtiva = card.querySelector('[data-equipe-pill].active');
+  var equipeLabel = (pillAtiva && pillAtiva.getAttribute('data-equipe-label')) || 'Todas as eMulti';
 
   return {headers:headers, linhasVisiveis:linhasVisiveis, filtrosAtivos:filtrosAtivos, profissionaisSel:profissionaisSel, totalLinhas:totalLinhas, nomeExibicao:nomeExibicao, equipeLabel:equipeLabel};
 }
@@ -822,7 +834,12 @@ function ehEmultiAgenda(nome){
   return profissionaisRoster.length ? nomeEhDaEmulti(nome) : ehProfissionalComparativoEmulti(nome);
 }
 
-export function pessoasAtendidasParaMeses(monthValues){
+// fonte: cache de exibição (padrão latestSheets, filtrado pela equipe do topo — usado pela aba
+// Agendamentos); as listas relacionadas passam fonteListas(). emultiKey: só eventos dessa eMulti
+// (pill da lista; '' = todas).
+export function pessoasAtendidasParaMeses(monthValues, fonte, emultiKey){
+  fonte = fonte || estadoApp.latestSheets || {};
+  function daEmulti(raw){ return !emultiKey || emultiKeyFromRaw(raw) === emultiKey; }
   // nome em maiúsculas -> {nome, at, part, datas:[Date,...],
   // profissionais:{nome:true} (todo mundo que já atendeu, histórico
   // completo — usado só em profissionalCol/busca/PDF),
@@ -961,7 +978,7 @@ export function pessoasAtendidasParaMeses(monthValues){
     }
     return p.idadeVal || '—';
   }
-  var atCached = estadoApp.latestSheets[suffixedName("Atendimentos")];
+  var atCached = fonte[suffixedName("Atendimentos")];
   if(atCached){
     var iData = colIndex(atCached.headers, "data_hora");
     var iNome = colIndex(atCached.headers, "nome");
@@ -976,6 +993,7 @@ export function pessoasAtendidasParaMeses(monthValues){
         var nome = String(r[iNome]||"").trim();
         var d = parseBRDate(r[iData]);
         if(!nome || !dentroDoFiltro(d)) return;
+        if(emultiKey && iUnidAt >= 0 && !daEmulti(r[iUnidAt])) return;
         var chave = nome.toUpperCase();
         if(!pessoasSet[chave]) pessoasSet[chave] = novaPessoa(nome);
         var p = pessoasSet[chave];
@@ -1007,7 +1025,7 @@ export function pessoasAtendidasParaMeses(monthValues){
       });
     }
   }
-  var partCached = estadoApp.latestSheets[suffixedName("Participantes Ativ. Coletiva")];
+  var partCached = fonte[suffixedName("Participantes Ativ. Coletiva")];
   if(partCached){
     var iPData = colIndex(partCached.headers, "data");
     var iPNome = colIndex(partCached.headers, "participante");
@@ -1028,6 +1046,7 @@ export function pessoasAtendidasParaMeses(monthValues){
         var nome = String(r[iPNome]||"").trim();
         var d = parseBRDate(r[iPData]);
         if(!nome || nome.indexOf("(sem lista nominal") === 0 || !dentroDoFiltro(d)) return;
+        if(emultiKey && iPEquipe >= 0 && !daEmulti(r[iPEquipe])) return;
         var chave = nome.toUpperCase();
         if(!pessoasSet[chave]) pessoasSet[chave] = novaPessoa(nome);
         var p = pessoasSet[chave];
@@ -1216,7 +1235,7 @@ export function comumComSiaps(){
 export function monthOptionsParaPessoasAtendidas(){
   var seen = {}, months = [];
   function coletar(name, dateHeader){
-    var cached = estadoApp.latestSheets[name];
+    var cached = fonteListas()[name];
     if(!cached) return;
     var idx = colIndex(cached.headers, dateHeader);
     if(idx < 0) return;
@@ -1435,11 +1454,11 @@ function renderListCard(name, containerId){
   // 120 dias sem atendimento, contados do fim do mês atual) já é fixa.
   var isBuscaAtiva = (name === suffixedName("Busca-Ativa"));
   var cached = isPessoasAtendidas
-    ? pessoasAtendidasParaMeses(listMonthFilters[sk] || [])
+    ? pessoasAtendidasDaLista(sk)
     : isBuscaAtiva
-      ? buscaAtivaCompute()
-      : estadoApp.latestSheets[name];
-  if(isPessoasAtendidas || isBuscaAtiva) estadoApp.latestSheets[name] = cached;
+      ? buscaAtivaCompute(fonteListas(), EQUIPES)
+      : fonteListas()[name];
+  if(isPessoasAtendidas || isBuscaAtiva) fonteListas()[name] = cached;
   var body;
   var hasTable = false;
   if(!cached){
@@ -1572,7 +1591,7 @@ function relatedListsPillsHtml(containerId, names){
   listActiveTab[containerId] = active;
   var pills = names.map(function(name){
     var isActive = name === active;
-    var cached = estadoApp.latestSheets[name];
+    var cached = fonteListas()[name];
     var count = cached ? fmtInt(cached.rows.length) : '';
     var bg = isActive ? '#153F35' : '#FFFFFF';
     var border = isActive ? '#153F35' : '#D9E1D6';
@@ -1614,10 +1633,12 @@ export function renderListsSection(containerId, names){
   // refaz o HTML quando o workbook realmente mudou. Como bônus, isso
   // também para de apagar a busca/filtros de coluna que o usuário tinha
   // digitado dentro de uma lista sempre que ele mexia em outro filtro.
-  if(listsRenderedForWb[containerId] === latestWb && el.children.length){
+  // As listas não seguem o filtro geral do topo (Equipe / Equipe - Unidade): só são refeitas quando os
+  // dados delas mudam (fonteListas() é outro objeto após nova leitura / Sincronizar).
+  if(listsRenderedForWb[containerId] === fonteListas() && el.children.length){
     return;
   }
-  listsRenderedForWb[containerId] = latestWb;
+  listsRenderedForWb[containerId] = fonteListas();
   // "Pessoas atendidas" e "Busca-Ativa" são calculadas no navegador (não
   // vêm prontas da planilha) e só ficavam em latestSheets depois que
   // renderListCard rodava pra cada uma — como isso só acontece DEPOIS
@@ -1629,17 +1650,17 @@ export function renderListsSection(containerId, names){
   var pessoasAtendidasName = suffixedName("Pessoas atendidas");
   if(names.indexOf(pessoasAtendidasName) >= 0){
     var skPessoas = containerId + '::' + pessoasAtendidasName;
-    estadoApp.latestSheets[pessoasAtendidasName] = pessoasAtendidasParaMeses(listMonthFilters[skPessoas] || []);
+    fonteListas()[pessoasAtendidasName] = pessoasAtendidasDaLista(skPessoas);
   }
   var buscaAtivaName = suffixedName("Busca-Ativa");
   if(names.indexOf(buscaAtivaName) >= 0){
-    estadoApp.latestSheets[buscaAtivaName] = buscaAtivaCompute();
+    fonteListas()[buscaAtivaName] = buscaAtivaCompute(fonteListas(), EQUIPES);
   }
   el.innerHTML = relatedListsPillsHtml(containerId, names) + names.map(function(n){ return renderListCard(n, containerId); }).join('');
   // Liga filtros/ordenação/PDF/Excel da Busca-Ativa (tabela no formato da
   // lista de risco de abandono).
   if(names.indexOf(buscaAtivaName) >= 0){
-    var regsBusca = (estadoApp.latestSheets[buscaAtivaName] || {}).registros || [];
+    var regsBusca = (fonteListas()[buscaAtivaName] || {}).registros || [];
     var skBusca = containerId + '::' + buscaAtivaName;
     // Pills de eMulti: filtram pela eMulti do atendimento (emultiKey), não pelo texto da coluna Equipe,
     // que mostra a unidade ESF. A escolha fica guardada por lista, como nas outras listas.
@@ -1778,7 +1799,7 @@ export function renderListsSection(containerId, names){
   function applyFilters(card){
     var listName = card.getAttribute('data-list-card');
     var listKey = card.getAttribute('data-state-key');
-    var cached = estadoApp.latestSheets[listName];
+    var cached = fonteListas()[listName];
     var dateColIdx = listDateColIdx[listKey];
     var selectedMonths = listMonthFilters[listKey] || [];
     var textInput = card.querySelector('.list-search');
@@ -1817,7 +1838,8 @@ export function renderListsSection(containerId, names){
     if(!m) return;
     var view = [];
     var pillEq = EQUIPE_PILLS.filter(function(p){ return p.key === (listEquipePill[listKey] || ''); })[0];
-    var kwEquipe = pillEq ? pillEq.kw : '';
+    // Pessoas atendidas já é recalculada só com os eventos da eMulti da pill (pessoasAtendidasDaLista).
+    var kwEquipe = (pillEq && listName !== suffixedName("Pessoas atendidas")) ? pillEq.kw : '';
     var idxEquipe = (kwEquipe && cached && cached.headers) ? equipeColIndex(cached.headers) : -1;
     m.rows.forEach(function(row){
       if(kwEquipe && idxEquipe >= 0){
@@ -1961,8 +1983,8 @@ export function renderListsSection(containerId, names){
         onChange: function(keys){
           listMonthFilters[key] = keys;
           var card = container.closest('.list-card');
-          var novoCached = pessoasAtendidasParaMeses(keys);
-          estadoApp.latestSheets[name] = novoCached;
+          var novoCached = pessoasAtendidasDaLista(key);
+          fonteListas()[name] = novoCached;
           listModel[key] = construirModeloLista(name, novoCached, listModel[key], key);
           applyFilters(card);
         }
@@ -1972,7 +1994,7 @@ export function renderListsSection(containerId, names){
       applyFilters(container.closest('.list-card'));
       return;
     }
-    var cached = estadoApp.latestSheets[name];
+    var cached = fonteListas()[name];
     var dateColIdx = listDateColIdx[key];
     if(!cached || dateColIdx == null || dateColIdx < 0) return;
     var opts = monthOptionsForList(cached, dateColIdx);
@@ -2016,7 +2038,7 @@ export function renderListsSection(containerId, names){
     colSelect.addEventListener('change', function(){
       var card = colSelect.closest('.list-card');
       var listName = card.querySelector('[data-list-filters]').getAttribute('data-list-filters');
-      var cached = estadoApp.latestSheets[listName];
+      var cached = fonteListas()[listName];
       var isProfEmulti = colSelect.value === PROF_EMULTI_FILTER_VALUE;
       var isAcaoM2 = colSelect.value === ACAO_M2_FILTER_VALUE;
       var isDatas = colSelect.value === DATAS_FILTER_VALUE;
@@ -2164,7 +2186,7 @@ export function renderListsSection(containerId, names){
       if(!btn) return;
       var listName = btn.getAttribute('data-detalhes-part-list');
       var idx = parseInt(btn.getAttribute('data-detalhes-part-idx'), 10);
-      var cachedLista = estadoApp.latestSheets[listName];
+      var cachedLista = fonteListas()[listName];
       if(!cachedLista || !cachedLista.rows[idx]) return;
       abrirDetalhesParticipacao(cachedLista.headers, cachedLista.rows[idx], listName);
     });
@@ -2181,6 +2203,13 @@ export function renderListsSection(containerId, names){
           p.classList.toggle('active', on);
           p.setAttribute('aria-pressed', on ? 'true' : 'false');
         });
+        // Pessoas atendidas: recalcula só com os atendimentos/participações da eMulti escolhida.
+        var nomeLista = card.getAttribute('data-list-card');
+        if(nomeLista === suffixedName("Pessoas atendidas") && listModel[sk]){
+          var novoPessoas = pessoasAtendidasDaLista(sk);
+          fonteListas()[nomeLista] = novoPessoas;
+          listModel[sk] = construirModeloLista(nomeLista, novoPessoas, listModel[sk], sk);
+        }
         applyFilters(card);
       });
     });

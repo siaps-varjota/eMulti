@@ -5,7 +5,7 @@
 // ======================================================================
 
 import { colPendencias, pendenciaExcluiDoCalculo, pessoasExcluidasPorPendencia, filtrarLinhasPorPendencia, unidadesDisponiveisDasAbas, definirUnidadesSelecionadas, unidadesDasEquipesAtuais, filtrarLinhasPorUnidade, equipeColIndex, colRespParticipantes, nomeEhDaEmultiDasEquipes, nomeEhDaEmultiSelecionada, linhaEntraNaEmulti, anexarMensalNaSerie, CLASS_BANDS_M1, CLASS_BANDS_M1_OV, CLASS_BANDS_M2, CLASS_BANDS_M2_OV, CLASS_BANDS_NOTA_OV, CLASS_PILL_HEX, EQUIPES, JANELA_MESES, LEGEND_M1, LEGEND_M2, OV_LEGEND_M1, OV_LEGEND_M2, OV_LEGEND_NOTA, STORAGE_AVAILABLE, STORAGE_KEY, TREND_MESES, TREND_SEMANAS, anchorMonthDate, animateGauges, anoMs, calcularIndicadoresDoPeriodo, calcularJanelaComOverride, calcularJanelaPeriodo, calcularSerieSemanal, calcularSerieTendencia, classificarDesempenho, classificarM1, classificarM2, colIndex, compCardHeaderHTML, createMultiSelect, criarLigacaoAtividades, criarFiltroResponsavelEmulti, projecaoMesFuturo, escapeHtml, estadoApp, fetchAllSheets, fetchSheetsPorNome, listSheetNames, fetchAtualizacaoSafe, fetchOfficialOverridesSafe, fetchProfissionaisSafe, filtrarLinhasPorEquipe, filtrarAtividadesColetivasPorEquipe, fmtBRDate, fmtDate, fmtDec, fmtInt, init_nucleo_config, init_nucleo_dados, init_nucleo_listas_estado, init_nucleo_periodos, init_nucleo_popovers, init_visual_gauge, init_visual_painel_kpi, isMesFuturo, labelQuadsSelecionados, m1ListNames, m2ListNames, mediaDeMeses, mesMs, mesesDosQuadsSelecionadosUniao, mesesElapsedDosQuadsSelecionadosUniao, monthOptionValue, monthShortLabel, normalizeText, parseBRDate, parseCsv, periodoMesUnico, pillHex, populateAnoQuadSelects, profissionaisRoster, quadCode, quadKeyOfDate, quadShortLabel, quadMs, refMonthLabel, sheetToRows, suffixedName, temaEhDiscussaoCasoPts, tipoEhReuniao, toInt, valoresUnicosOrdenados, withinPeriod , mostrarAtualizando, esconderAtualizando, depoisDoDesenho } from './nucleo.js';
-import { faltaMediaJanelas, renderFluxoPacientes, ovMesesHTML, M1_META_THRESHOLDS, M2_META_THRESHOLDS, calcularAnalises, calcularMetasQuadrimestre, calcularPerformanceProfissionais, calcularQuadrimestreAnterior, init_abas_analises_calculo, init_abas_analises_render, init_abas_m1_m2, init_abas_profissionais, ipGaugeCardHTML, ipReadingHTML, metaQuadrimestreHTML, metaQuadrimestreMiniHTML, overviewCardHTML, populateSheetsCache, profListaAtual, renderAnalises, renderPerformanceProfissionais, setupPreliminarToggle, setupTrendInteractivity, sparkline, stackbar } from './abas.js';
+import { faltaMediaJanelas, renderFluxoPacientes, ovMesesHTML, M1_META_THRESHOLDS, M2_META_THRESHOLDS, calcularAnalises, calcularMetasQuadrimestre, calcularPerformanceProfissionais, calcularQuadrimestreAnterior, init_abas_analises_calculo, init_abas_analises_render, init_abas_m1_m2, init_abas_profissionais, ipGaugeCardHTML, ipReadingHTML, metaQuadrimestreHTML, metaQuadrimestreMiniHTML, overviewCardHTML, populateSheetsCache, montarSheetsCache, profListaAtual, renderAnalises, renderPerformanceProfissionais, setupPreliminarToggle, setupTrendInteractivity, sparkline, stackbar } from './abas.js';
 import { comumComSiaps, gerarPdfDivergenciaOficial, init_listas_atividade_coletiva, pessoasAtendidasParaMeses, renderListsSection } from './listas.js';
 import { riscoFaixaHTML, simularRiscoFaixa } from './risco-faixa.js';
 import { avisoPrazoRegistro } from './aviso-prazo.js';
@@ -994,13 +994,39 @@ function construirWb(parsedPorAba){
   return wb;
 }
 
+// Workbook das "Listas relacionadas" (abas M1/M2): INDEPENDENTE do filtro geral do topo (Equipe e
+// Equipe - Unidade). Usa todas as eMulti e nenhuma unidade; cada lista filtra só pelos próprios
+// controles (pills de eMulti, Mês, filtros por coluna, busca). Só é refeito quando os DADOS mudam
+// (nova leitura / Sincronizar), não ao trocar a equipe no topo.
+var construindoWbListas = false;
+function construirWbListas(parsedPorAba){
+  var eqSalvas = estadoApp.currentEquipes, unSalvas = estadoApp.currentUnidades;
+  estadoApp.currentEquipes = EQUIPES.slice();
+  estadoApp.currentUnidades = [];
+  construindoWbListas = true;
+  try{ return construirWb(parsedPorAba); }
+  finally{
+    construindoWbListas = false;
+    estadoApp.currentEquipes = eqSalvas;
+    estadoApp.currentUnidades = unSalvas;
+  }
+}
+function atualizarDadosListas(){
+  estadoApp.listasSheets = montarSheetsCache(construirWbListas(Object.assign({}, latestRawSheets)));
+}
+
 function construirWbDe(parsedPorAba){
       var wb = {SheetNames:[], Sheets:{}};
       var unidadesAtivas = estadoApp.currentUnidades || [];
       // Atividades coletivas: filtro pela equipe da linha; no "Geral" a mesma atividade que
       // aparece em duas eMulti conta uma vez só. Ver filtrarAtividadesColetivasPorEquipe.
-      var ativColetivas = filtrarAtividadesColetivasPorEquipe(
-        parsedPorAba["Participantes Ativ. Coletiva"], parsedPorAba["Resumo Atividade Coletiva"], estadoApp.currentEquipes);
+      // Listas (construirWbListas): sem a deduplicação do "Geral" — cada linha fica com a sua eMulti,
+      // pra que as pills de eMulti de cada lista mostrem a atividade em todas as eMulti em que ela aparece.
+      var ativColetivas = construindoWbListas
+        ? {part: filtrarLinhasPorEquipe(parsedPorAba["Participantes Ativ. Coletiva"], estadoApp.currentEquipes),
+           rac: filtrarLinhasPorEquipe(parsedPorAba["Resumo Atividade Coletiva"], estadoApp.currentEquipes)}
+        : filtrarAtividadesColetivasPorEquipe(
+            parsedPorAba["Participantes Ativ. Coletiva"], parsedPorAba["Resumo Atividade Coletiva"], estadoApp.currentEquipes);
       // Com unidade marcada: wb = abas restritas às unidades (M1, listas...); semUnidade = só por equipe
       // (usado pra manter o M2 igual, independente da unidade — ver calcularIndicadoresDoPeriodo).
       var wbSemUnidade = unidadesAtivas.length ? {SheetNames:[], Sheets:{}} : null;
@@ -1043,6 +1069,7 @@ export function sincronizarListas(){
     });
     latestWb = construirWb(Object.assign({}, latestRawSheets));
     populateSheetsCache(latestWb);
+    atualizarDadosListas();
     renderListasDaAba('listsM1', m1ListNames());
     renderListasDaAba('listsM2', m2ListNames());
     window.__emultiPessoasAtendidas = function(){ return pessoasAtendidasParaMeses([]); };
@@ -1113,6 +1140,7 @@ export function fetchAndLoad(){
       atualizarOpcoesUnidade(unidadesDisponiveisDasAbas(parsedPorAba));
       var wb = construirWb(parsedPorAba);
       latestWb = wb;
+      atualizarDadosListas();
       cacheCompleto = true;
       aplicarMesReferencia(true);
     })
