@@ -647,7 +647,7 @@ export function gerarPdfRisco(risco, totalGeral, profSel, cfg){
   y += 16;
   y = pdfLinhaProfissional(doc, 'Profissional (última consulta)', profSel && profSel.ultima, margin, y, pageWidth-margin*2);
   y = pdfLinhaProfissional(doc, 'Profissional (qualquer consulta)', profSel && profSel.qualquer, margin, y, pageWidth-margin*2);
-  if(profSel && profSel.coluna) y = pdfLinhaProfissional(doc, profSel.coluna.label, profSel.coluna.valores, margin, y, pageWidth-margin*2);
+  ((profSel && profSel.colunas) || []).forEach(function(f){ y = pdfLinhaProfissional(doc, f.label, f.valores, margin, y, pageWidth-margin*2); });
   doc.setFont('helvetica','normal');
   doc.setFontSize(9);
   doc.setTextColor(81,96,90);
@@ -954,9 +954,17 @@ export function riscoTableHtml(risco, cfg){
   var colOptionsHtml = '<option value="">Filtrar…</option>'
     + (cfg.filtroSituacao ? opcoesSituacao : []).map(function(o){ return '<option value="'+o.value+'">'+escapeHtml(o.label)+'</option>'; }).join('')
     + riscoColunasFiltraveis(cfg).map(function(c, i){ return '<option value="col:'+i+'">'+escapeHtml(c.label)+'</option>'; }).join('');
+  // Segundo par de filtro por coluna (só colunas, sem a Situação), pra
+  // combinar dois filtros — ex.: Última consulta + Última participação coletiva.
+  var colOptionsHtml2 = '<option value="">Filtrar…</option>'
+    + riscoColunasFiltraveis(cfg).map(function(c, i){ return '<option value="col:'+i+'">'+escapeHtml(c.label)+'</option>'; }).join('');
   var colFilterHtml = '<div class="filter-pair">'
     + '<select class="filter-col" id="'+P+'FilterCol">'+colOptionsHtml+'</select>'
     + '<div class="ms-wrap filter-val-ms ms-disabled" id="'+P+'FilterValMs"></div>'
+    + '</div>'
+    + '<div class="filter-pair">'
+    + '<select class="filter-col" id="'+P+'FilterCol2">'+colOptionsHtml2+'</select>'
+    + '<div class="ms-wrap filter-val-ms ms-disabled" id="'+P+'FilterValMs2"></div>'
     + '</div>';
   // Cabeçalhos clicáveis (ordenação alfanumérica, mesmo padrão visual
   // .sortable-th/.sort-ind usado na aba Listas) — ver ordenarTabelaRisco.
@@ -1089,27 +1097,46 @@ export function wireRiscoFiltros(risco, kpiRegistros, temMediana, registrosTabel
   // voltar): select da coluna + multisseleção de valores, mesmo padrão da
   // aba Listas — a multisseleção de valores fica desabilitada até uma
   // coluna ser escolhida (ver RISCO_COLUNAS_FILTRAVEIS/valoresDistintosRisco).
-  var colSelectEl = document.getElementById(P+'FilterCol');
-  var colValWrapEl = document.getElementById(P+'FilterValMs');
-  var colValMs = colValWrapEl ? createMultiSelect(colValWrapEl, {
-    placeholder: 'Todos os valores', multi:true, search:true, showTags:true,
-    onChange: function(){ renderTabelaRisco(); }
-  }) : null;
-  if(colSelectEl){
-    colSelectEl.addEventListener('change', function(){
-      var valorFiltro = colSelectEl.value || '';
-      var idx = valorFiltro.indexOf('col:') === 0 ? parseInt(valorFiltro.slice(4), 10) : null;
-      if(idx === null || !colValMs){
-        if(colValMs){ colValMs.setOptions([]); colValMs.setSelected([]); }
-        if(colValWrapEl) colValWrapEl.classList.add('ms-disabled');
-      } else {
-        var valores = valoresDistintosRisco(riscoColunasFiltraveis(cfg)[idx], todos, cfg);
-        colValMs.setOptions(valores.map(function(v){ return {value:v, label:v}; }));
-        colValMs.setSelected([]);
-        colValWrapEl.classList.remove('ms-disabled');
-      }
-      renderTabelaRisco();
+  // Dois pares (FilterCol/FilterValMs e FilterCol2/FilterValMs2): a linha
+  // precisa passar nos dois (E).
+  var colPares = ['', '2'].map(function(suf){
+    var selEl = document.getElementById(P+'FilterCol'+suf);
+    var wrapEl = document.getElementById(P+'FilterValMs'+suf);
+    var ms = wrapEl ? createMultiSelect(wrapEl, {
+      placeholder: 'Todos os valores', multi:true, search:true, showTags:true,
+      onChange: function(){ renderTabelaRisco(); }
+    }) : null;
+    if(selEl){
+      selEl.addEventListener('change', function(){
+        var valorFiltro = selEl.value || '';
+        var idx = valorFiltro.indexOf('col:') === 0 ? parseInt(valorFiltro.slice(4), 10) : null;
+        if(idx === null || !ms){
+          if(ms){ ms.setOptions([]); ms.setSelected([]); }
+          if(wrapEl) wrapEl.classList.add('ms-disabled');
+        } else {
+          var valores = valoresDistintosRisco(riscoColunasFiltraveis(cfg)[idx], todos, cfg);
+          ms.setOptions(valores.map(function(v){ return {value:v, label:v}; }));
+          ms.setSelected([]);
+          wrapEl.classList.remove('ms-disabled');
+        }
+        renderTabelaRisco();
+      });
+    }
+    return {selEl: selEl, ms: ms};
+  });
+  var colSelectEl = colPares[0].selEl;
+  // Filtros de coluna ativos: [{idx, label, valores}] (só os com valores marcados).
+  function colunasFiltroAtivas(){
+    var out = [];
+    colPares.forEach(function(par){
+      var v = par.selEl ? (par.selEl.value || '') : '';
+      if(v.indexOf('col:') !== 0 || !par.ms) return;
+      var valores = par.ms.getSelected();
+      if(!valores.length) return;
+      var idx = parseInt(v.slice(4), 10);
+      out.push({idx: idx, label: riscoColunasFiltraveis(cfg)[idx].label, valores: valores});
     });
+    return out;
   }
 
   // Ordenação alfanumérica ao clicar no cabeçalho — ordena a lista
@@ -1141,9 +1168,8 @@ export function wireRiscoFiltros(risco, kpiRegistros, temMediana, registrosTabel
     var selecionadosAny = profAnyMs ? profAnyMs.getSelected() : [];
     var termo = searchEl ? searchEl.value.trim().toLowerCase() : '';
     var valorFiltro = colSelectEl ? (colSelectEl.value || '') : '';
-    var colIdxFiltro = valorFiltro.indexOf('col:') === 0 ? parseInt(valorFiltro.slice(4), 10) : null;
     var statusFiltro = valorFiltro.indexOf('status:') === 0 ? valorFiltro.slice(7) : '';
-    var valoresColSelecionados = colValMs ? colValMs.getSelected() : [];
+    var filtrosCol = colunasFiltroAtivas();
     var profsLinha = r.ultimoProfissionais || [];
     var matchesProf = !selecionados.length || selecionados.some(function(v){ return profsLinha.indexOf(v) >= 0; });
     // "Profissional" (independente de ser a última consulta ou não):
@@ -1154,8 +1180,9 @@ export function wireRiscoFiltros(risco, kpiRegistros, temMediana, registrosTabel
     var profsLinhaAny = r.todosProfissionais || [];
     var matchesProfAny = !selecionadosAny.length || selecionadosAny.some(function(v){ return profsLinhaAny.indexOf(v) >= 0; });
     var matchesTexto = !termo || textoBusca(r).indexOf(termo) !== -1;
-    var matchesColuna = (colIdxFiltro === null || !valoresColSelecionados.length)
-      || valoresColSelecionados.indexOf(riscoColunasFiltraveis(cfg)[colIdxFiltro].getValor(r)) >= 0;
+    var matchesColuna = filtrosCol.every(function(f){
+      return f.valores.indexOf(riscoColunasFiltraveis(cfg)[f.idx].getValor(r)) >= 0;
+    });
     var matchesSituacao = true;
     if(pillEmulti && r.emultiKey !== pillEmulti) return false;
     if(statusFiltro === '2mais') matchesSituacao = r.totalConsultas >= 2;
@@ -1255,19 +1282,10 @@ export function wireRiscoFiltros(risco, kpiRegistros, temMediana, registrosTabel
   }
   renderTabelaRisco();
 
-  // Filtro por coluna ativo (ex.: Última participação coletiva → datas
-  // escolhidas), pra aparecer no cabeçalho do PDF.
-  function colunaFiltroAtual(){
-    var v = colSelectEl ? (colSelectEl.value || '') : '';
-    if(v.indexOf('col:') !== 0 || !colValMs) return null;
-    var valores = colValMs.getSelected();
-    if(!valores.length) return null;
-    return {label: riscoColunasFiltraveis(cfg)[parseInt(v.slice(4), 10)].label, valores: valores};
-  }
   if(btnPdf) btnPdf.addEventListener('click', function(){ gerarPdfRisco(riscoFiltrado, todos.length, {
     ultima: profMs ? profMs.getSelected() : [],
     qualquer: profAnyMs ? profAnyMs.getSelected() : [],
-    coluna: colunaFiltroAtual()
+    colunas: colunasFiltroAtivas()
   }, cfg); });
   if(btnXlsx) btnXlsx.addEventListener('click', function(){ gerarExcelRisco(riscoFiltrado, todos.length, cfg); });
 }
