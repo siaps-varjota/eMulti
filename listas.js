@@ -150,7 +150,7 @@ function coletarDadosLista(listName, card, acao){
       // Filtro em coluna de profissional ("Profissional", "Profissional da
       // eMulti", "Profissional 1"...) vira uma linha em destaque logo
       // abaixo do título, em vez de só mais um item da lista de filtros.
-      if(/PROFISSIONAL/.test(normalizeText(rotuloColuna))){
+      if(colSelect.value !== PROF_SEC_FILTER_VALUE && /PROFISSIONAL/.test(normalizeText(rotuloColuna))){
         vals.forEach(function(v){ if(profissionaisSel.indexOf(v) === -1) profissionaisSel.push(v); });
       } else {
         filtrosAtivos.push(rotuloColuna+': '+vals.join(', '));
@@ -343,6 +343,32 @@ function datasDaLinhaLista(row, colIdxs){
   return colIdxs.map(function(ci){ return row.t[ci]; });
 }
 function chaveDataBR(v){ var m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(v||'')); return m ? +(m[3]+m[2]+m[1]) : 0; }
+
+// Filtro virtual "Profissional secundário" (Resumo Atividade Coletiva e Participantes Ativ.
+// Coletiva): a linha bate se QUALQUER um dos profissionais secundários da atividade for um
+// dos nomes marcados. Os secundários de cada linha ficam em row.sec do modelo da lista
+// (ver secundariosDaLinhaLista), comparados sem acento/maiúscula.
+var PROF_SEC_FILTER_VALUE = 'prof_sec';
+
+// Profissionais secundários (envolvidos, sem o responsável) de uma linha da planilha:
+// - Participantes Ativ. Coletiva: colunas "profissional 1" a "profissional 5";
+// - Resumo Atividade Coletiva: nomes ligados a Participantes (profissionaisPorAtividade).
+function secundariosDaLinhaLista(name, headers, r){
+  var nomes = [];
+  if(ehListaResumoAtividadeColetiva(name)){
+    var profs = profissionaisPorAtividade.get(r);
+    (profs || []).forEach(function(p){ if(!p.responsavel && p.nome) nomes.push(String(p.nome).trim()); });
+  } else if(displayListName(name) === "Participantes Ativ. Coletiva"){
+    var iResp = colRespParticipantes(headers);
+    var resp = iResp >= 0 ? normalizeText(limparNomeResponsavel(r[iResp])) : '';
+    colsProfissionaisNumerados(headers).forEach(function(ci){
+      var v = String(r[ci] == null ? '' : r[ci]).trim();
+      if(v && normalizeText(v) !== resp) nomes.push(v);
+    });
+  }
+  var vistos = {};
+  return nomes.filter(function(n){ var k = normalizeText(n); if(vistos[k]) return false; vistos[k] = true; return true; });
+}
 
 export function colsProfissionaisNumerados(headerRow){
   var nomes = ["profissional 1","profissional 2","profissional 3","profissional 4","profissional 5"];
@@ -1438,7 +1464,8 @@ function construirModeloLista(name, cached, anterior, stateKey){
       // Participantes Ativ. Coletiva e Resumo Atividade Coletiva: o olho de Detalhes fica dentro do selo (sem coluna "Ações").
       c.push('<td>'+acaoM2BadgeHTML(classificacao, detalhesIconeBtnHTML(name, rowIdx))+'</td>'); t.push(classificacao.label);
     }
-    return {c:c, t:t, s:undefined, ua:{antes:!!r.atendAntesUA, depois:!!r.atendDepoisUA}};
+    return {c:c, t:t, s:undefined, ua:{antes:!!r.atendAntesUA, depois:!!r.atendDepoisUA},
+            sec: temAcaoM2 ? secundariosDaLinhaLista(name, cached.headers, r) : null};
   });
   var m = {rows:rows, view:rows.slice(), sortCol:-1, sortDir:''};
   if(anterior && anterior.sortCol >= 0){ m.sortCol = anterior.sortCol; m.sortDir = anterior.sortDir; ordenarModeloLista(stateKey || name, m); }
@@ -1569,19 +1596,24 @@ function renderListCard(name, containerId){
     // "profissional 5" — elas viram UMA opção só ("Profissional da
     // eMulti"), inserida na posição da primeira delas.
     var idxsDatasNumeradas = colsDatasNumeradas(cached.headers);
+    // "Profissional secundário": só aparece quando alguma linha tem secundário conhecido.
+    var temSecundarios = listModel[sk].rows.some(function(row){ return row.sec && row.sec.length; });
+    var optProfSecHtml = temSecundarios ? '<option value="'+PROF_SEC_FILTER_VALUE+'">Profissional secundário</option>' : '';
+    var profSecInserido = false;
     var colOptionsHtml = '<option value="">Filtrar por coluna…</option>'
       + cached.headers.map(function(h,i){
         if(idxsDatasNumeradas.length > 1 && idxsDatasNumeradas.indexOf(i) !== -1){
           return (i === idxsDatasNumeradas[0]) ? '<option value="'+DATAS_FILTER_VALUE+'">Data</option>' : '';
         }
         if(idxsProfNumerados.indexOf(i) !== -1){
-          return (i === idxsProfNumerados[0])
-            ? '<option value="'+PROF_EMULTI_FILTER_VALUE+'">Profissional da eMulti</option>'
-            : '';
+          if(i !== idxsProfNumerados[0]) return '';
+          profSecInserido = !!optProfSecHtml;
+          return '<option value="'+PROF_EMULTI_FILTER_VALUE+'">Profissional da eMulti</option>' + optProfSecHtml;
         }
         if(isParticipantesColetiva && i === colQtdProfEnvolvidosOculta(cached.headers)) return '';
         return '<option value="'+i+'">'+escapeHtml(h)+'</option>';
       }).join('')
+      + (profSecInserido ? '' : optProfSecHtml)
       + ((isParticipantesColetiva || ehListaResumoAtividadeColetiva(name)) ? '<option value="'+ACAO_M2_FILTER_VALUE+'">AÇÃO M2</option>' : '');
     var filterPairsHtml = [0,1,2].map(function(idx){
       return '<div class="filter-pair">'
@@ -1871,10 +1903,12 @@ export function renderListsSection(containerId, names){
       var isProfEmulti = colSelect && colSelect.value === PROF_EMULTI_FILTER_VALUE;
       var isAcaoM2 = colSelect && colSelect.value === ACAO_M2_FILTER_VALUE;
       var isDatas = colSelect && colSelect.value === DATAS_FILTER_VALUE;
-      var colIdx = (colSelect && !isProfEmulti && !isAcaoM2 && !isDatas && colSelect.value !== '') ? parseInt(colSelect.value, 10) : null;
+      var isProfSec = colSelect && colSelect.value === PROF_SEC_FILTER_VALUE;
+      var colIdx = (colSelect && !isProfEmulti && !isAcaoM2 && !isDatas && !isProfSec && colSelect.value !== '') ? parseInt(colSelect.value, 10) : null;
       var vals = (valWrap && valWrap._msInstance) ? valWrap._msInstance.getSelected() : [];
       if(!vals.length) return;
-      if(isDatas){ activeFilters.push({datas:true, colIdxs:colsDatasNumeradas(cached ? cached.headers : []), vals:vals}); }
+      if(isProfSec){ activeFilters.push({profSec:true, chaves:vals.map(normalizeText)}); }
+      else if(isDatas){ activeFilters.push({datas:true, colIdxs:colsDatasNumeradas(cached ? cached.headers : []), vals:vals}); }
       else if(isProfEmulti){ activeFilters.push({profEmulti:true, colIdxs:idxsProfNumeradosFiltro, vals:vals}); }
       // A célula do selo "AÇÃO M2" é sempre a primeira coluna acrescentada
       // depois das colunas originais da planilha (ver renderListCard) —
@@ -1914,6 +1948,10 @@ export function renderListsSection(containerId, names){
         if(f.datas){
           // Bate se QUALQUER data da pessoa for uma das marcadas.
           return datasDaLinhaLista(row, f.colIdxs).some(function(v){ return f.vals.indexOf(v) >= 0; });
+        }
+        if(f.profSec){
+          // Bate se QUALQUER secundário da atividade for um dos nomes marcados.
+          return (row.sec || []).some(function(n){ return f.chaves.indexOf(normalizeText(n)) >= 0; });
         }
         if(f.profEmulti){
           // Bate se QUALQUER uma das 5 colunas "profissional N" desta
@@ -2101,8 +2139,24 @@ export function renderListsSection(containerId, names){
       var isProfEmulti = colSelect.value === PROF_EMULTI_FILTER_VALUE;
       var isAcaoM2 = colSelect.value === ACAO_M2_FILTER_VALUE;
       var isDatas = colSelect.value === DATAS_FILTER_VALUE;
-      var colIdx = (!isProfEmulti && !isAcaoM2 && !isDatas && colSelect.value !== '') ? parseInt(colSelect.value, 10) : null;
-      if(isDatas){
+      var isProfSec = colSelect.value === PROF_SEC_FILTER_VALUE;
+      var colIdx = (!isProfEmulti && !isAcaoM2 && !isDatas && !isProfSec && colSelect.value !== '') ? parseInt(colSelect.value, 10) : null;
+      if(isProfSec){
+        // Todos os secundários que aparecem na lista (da eMulti ou não), um por pessoa.
+        var mSec = listModel[card.getAttribute('data-state-key')];
+        var seenSec = {}, valuesSec = [];
+        (mSec ? mSec.rows : []).forEach(function(row){
+          (row.sec || []).forEach(function(n){
+            var k = normalizeText(n);
+            if(seenSec[k]) return;
+            seenSec[k] = true; valuesSec.push(n);
+          });
+        });
+        valuesSec.sort(function(a,b){ return a.localeCompare(b, 'pt-BR'); });
+        msInst.setOptions(valuesSec.map(function(v){ return {value:v, label:v}; }));
+        msInst.setSelected([]);
+        valWrap.classList.remove('ms-disabled');
+      } else if(isDatas){
         // Datas distintas de todas as colunas "Data N" (e das que passam da 10ª), da mais recente pra mais antiga.
         var idxsDt = colsDatasNumeradas(cached ? cached.headers : []);
         var seenDt = {}, valuesDt = [];
