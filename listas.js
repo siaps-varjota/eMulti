@@ -4,7 +4,7 @@
 // Cada seção "=== módulo: ... ===" corresponde a um arquivo original.
 // ======================================================================
 
-import { tipoCalculo, JANELA_MESES, mesesElapsedDosQuadsSelecionadosUniao, colPendencias, colUltimaAtualizacao, limparNomeResponsavel, temAvisoSemVinculo, profissionaisRoster, ehProfissionalComparativoEmulti, EQUIPES, TOTAL_PROF_EMULTI_HEADER, profissionaisPorAtividade, calcularJanelaPeriodo, colIndex, colRespParticipantes, colTotalProfEmulti, createMultiSelect, dateColIndexForList, debounce, displayListName, equipeColIndex, escapeHtml, estadoApp, fmtBRDate, fmtDec, fmtInt, listDatasExpandidas, listDateColIdx, listModel, listMonthFilters, monthOptionLabel, monthOptionValue, monthOptionsForList, monthShortLabel, nomeEhDaEmulti, equipesDaEmultiDoProfissional, normalizeText, parseBRDate, suffixedName, temaEhDiscussaoCasoPts, tipoEhReuniao, toInt, withinPeriod } from './nucleo.js';
+import { tipoCalculo, JANELA_MESES, mesesElapsedDosQuadsSelecionadosUniao, colPendencias, colUltimaAtualizacao, limparNomeResponsavel, temAvisoSemVinculo, profissionaisRoster, ehProfissionalComparativoEmulti, EQUIPES, TOTAL_PROF_EMULTI_HEADER, profissionaisPorAtividade, calcularJanelaPeriodo, colIndex, colRespParticipantes, colTotalProfEmulti, createMultiSelect, dateColIndexForList, debounce, displayListName, equipeColIndex, escapeHtml, estadoApp, fmtBRDate, fmtDec, fmtInt, listDatasExpandidas, listDateColIdx, listModel, listMonthFilters, monthOptionLabel, monthOptionValue, monthOptionsForList, monthShortLabel, nomeEhDaEmulti, equipesDaEmultiDoProfissional, normalizeText, parseBRDate, suffixedName, nomeListaRelacionada, abaDaFonte, temaEhDiscussaoCasoPts, tipoEhReuniao, toInt, withinPeriod } from './nucleo.js';
 import { ACAO_M2_FILTER_VALUE, DIAS_SEM_ATENDIMENTO_HEADER, FAIXAS_DIAS_SEM_ATENDIMENTO, PROF_EMULTI_FILTER_VALUE, riscoCfgBusca, buscaAtivaCompute, diasBucketLabel, profissionalBadgeHtml, riscoTableHtml, wireRiscoFiltros } from './abas.js';
 import { latestWb } from './app.js';
 
@@ -22,7 +22,7 @@ function novasPessoasDaLista(sk){
   return novasPessoasParaLista(fonteListas(), listEquipePill[sk] || '');
 }
 function ehListaCalculadaPorPill(name){
-  return name === suffixedName("Pessoas atendidas") || name === suffixedName("Novas pessoas");
+  return name === nomeListaRelacionada("Pessoas atendidas") || name === nomeListaRelacionada("Novas pessoas");
 }
 
 // ===== módulo: js/pdf/pdf-listas.js =====
@@ -1023,7 +1023,7 @@ export function pessoasAtendidasParaMeses(monthValues, fonte, emultiKey){
     }
     return p.idadeVal || '—';
   }
-  var atCached = fonte[suffixedName("Atendimentos")];
+  var atCached = abaDaFonte(fonte, "Atendimentos");
   if(atCached){
     var iData = colIndex(atCached.headers, "data_hora");
     var iNome = colIndex(atCached.headers, "nome");
@@ -1071,7 +1071,7 @@ export function pessoasAtendidasParaMeses(monthValues, fonte, emultiKey){
       });
     }
   }
-  var partCached = fonte[suffixedName("Participantes Ativ. Coletiva")];
+  var partCached = abaDaFonte(fonte, "Participantes Ativ. Coletiva");
   if(partCached){
     var iPData = colIndex(partCached.headers, "data");
     var iPNome = colIndex(partCached.headers, "participante");
@@ -1322,8 +1322,8 @@ export function monthOptionsParaPessoasAtendidas(){
       if(!seen[v]){ seen[v] = true; months.push(new Date(d.getFullYear(), d.getMonth(), 1)); }
     });
   }
-  coletar(suffixedName("Atendimentos"), "data_hora");
-  coletar(suffixedName("Participantes Ativ. Coletiva"), "data");
+  coletar(nomeListaRelacionada("Atendimentos"), "data_hora");
+  coletar(nomeListaRelacionada("Participantes Ativ. Coletiva"), "data");
   months.sort(function(a,b){ return b-a; });
   return months.map(function(d){ return {value: monthOptionValue(d), label: monthOptionLabel(d)}; });
 }
@@ -1430,9 +1430,9 @@ var UA_APOS_VALUE = 'Com atendimento após a última atualização';
 var UA_ANTES_VALUE = 'Com atendimento antes da última atualização';
 
 function construirModeloLista(name, cached, anterior, stateKey){
-  var idxsDataExtra = (name === suffixedName("Pessoas atendidas")) ? idxsDatasExtraPessoasAtendidas(cached.headers) : [];
+  var idxsDataExtra = (name === nomeListaRelacionada("Pessoas atendidas")) ? idxsDatasExtraPessoasAtendidas(cached.headers) : [];
   var idxsProfNumerados = colsProfissionaisNumerados(cached.headers);
-  var idxProfissionalPessoas = (name === suffixedName("Pessoas atendidas")) ? cached.headers.indexOf('Profissional') : -1;
+  var idxProfissionalPessoas = (name === nomeListaRelacionada("Pessoas atendidas")) ? cached.headers.indexOf('Profissional') : -1;
   var isParticipantesColetiva = (displayListName(name) === "Participantes Ativ. Coletiva") && idxsProfNumerados.length > 0;
   // AÇÃO M2 + Ações (Detalhes): Participantes Ativ. Coletiva e Resumo Atividade Coletiva.
   var temAcaoM2 = isParticipantesColetiva || ehListaResumoAtividadeColetiva(name);
@@ -1453,7 +1453,7 @@ function construirModeloLista(name, cached, anterior, stateKey){
         var tituloCel = strTrim.length > 14 ? ' title="'+escapeHtml(strTrim).replace(/"/g,'&quot;')+'"' : '';
         var ehColData = /^Data \d+$/.test(String(h));
         // Pessoas atendidas: o nome da pessoa aparece inteiro (sem "…").
-        var ehNomeCompleto = (name === suffixedName("Pessoas atendidas")) && String(h) === 'Nome';
+        var ehNomeCompleto = (name === nomeListaRelacionada("Pessoas atendidas")) && String(h) === 'Nome';
         if(ehNomeCompleto) tituloCel = '';
         c.push('<td class="'+(ehColData ? 'cell-data' : (ehNomeCompleto ? 'cell-nome-completo' : 'cell-trunc'))+(oculta ? ' part-col-oculta' : '')+(idxsDataExtra.indexOf(i) !== -1 ? ' pa-data-extra' : '')+'"'+tituloCel+'>'+escapeHtml(str)+'</td>');
         t.push(strTrim);
@@ -1525,13 +1525,13 @@ function renderListCard(name, containerId){
   // (dedup de Atendimentos + Participantes Ativ. Coletiva) — ver
   // pessoasAtendidasParaMeses. Tem filtro de mês PRÓPRIO, independente
   // do filtro de Mês do topo da página.
-  var isPessoasAtendidas = (name === suffixedName("Pessoas atendidas"));
+  var isPessoasAtendidas = (name === nomeListaRelacionada("Pessoas atendidas"));
   // "Busca-Ativa" (só na aba M1): outra lista calculada aqui mesmo — ver
   // buscaAtivaCompute — sem filtro de mês próprio, pois a janela (31 a
   // 120 dias sem atendimento, contados do fim do mês atual) já é fixa.
-  var isBuscaAtiva = (name === suffixedName("Busca-Ativa"));
+  var isBuscaAtiva = (name === nomeListaRelacionada("Busca-Ativa"));
   // "Novas pessoas": calculada aqui (ver novasPessoasParaLista); o filtro Mês é o mês de entrada.
-  var isNovasPessoas = (name === suffixedName("Novas pessoas"));
+  var isNovasPessoas = (name === nomeListaRelacionada("Novas pessoas"));
   var cached = isPessoasAtendidas
     ? pessoasAtendidasDaLista(sk)
     : isBuscaAtiva
@@ -1658,7 +1658,7 @@ function renderListCard(name, containerId){
   var temEquipeCol = !!(cached && cached.headers && equipeColIndex(cached.headers) >= 0);
   var pillsHtml = (hasTable && temEquipeCol) ? equipePillsHtml(sk) : '';
   // Lista "Atendimentos": botão extra com o relatório de potencial de atendimento por profissional.
-  var potBtnHtml = (hasTable && name === suffixedName("Atendimentos"))
+  var potBtnHtml = (hasTable && name === nomeListaRelacionada("Atendimentos"))
     ? '<button type="button" class="pdf-btn pot-btn" data-potencial-btn="1">'
       + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/></svg>'
       + '<span>Potencial de atendimento</span></button>'
@@ -1734,16 +1734,16 @@ export function renderListsSection(containerId, names){
   // renderizada (M1) e só aparecia certo na aba seguinte (M2, que já
   // reaproveitava o cache deixado pela passada de M1). Calculando aqui
   // antes dos pills, as duas abas saem iguais.
-  var pessoasAtendidasName = suffixedName("Pessoas atendidas");
+  var pessoasAtendidasName = nomeListaRelacionada("Pessoas atendidas");
   if(names.indexOf(pessoasAtendidasName) >= 0){
     var skPessoas = containerId + '::' + pessoasAtendidasName;
     fonteListas()[pessoasAtendidasName] = pessoasAtendidasDaLista(skPessoas);
   }
-  var buscaAtivaName = suffixedName("Busca-Ativa");
+  var buscaAtivaName = nomeListaRelacionada("Busca-Ativa");
   if(names.indexOf(buscaAtivaName) >= 0){
     fonteListas()[buscaAtivaName] = buscaAtivaCompute(fonteListas(), EQUIPES);
   }
-  var novasPessoasName = suffixedName("Novas pessoas");
+  var novasPessoasName = nomeListaRelacionada("Novas pessoas");
   if(names.indexOf(novasPessoasName) >= 0){
     fonteListas()[novasPessoasName] = novasPessoasDaLista(containerId + '::' + novasPessoasName);
   }
@@ -1994,7 +1994,7 @@ export function renderListsSection(containerId, names){
       if(matchesText && matchesCols && matchesMonth) view.push(row);
     });
     m.view = view;
-    if(listName === suffixedName("Pessoas atendidas")){
+    if(listName === nomeListaRelacionada("Pessoas atendidas")){
       pessoasFiltroAtual = {
         origem: listKey.indexOf('listsM1') === 0 ? 'M1' : (listKey.indexOf('listsM2') === 0 ? 'M2' : listKey),
         nomes: view.map(function(row){ return String(row.t[0] === undefined ? '' : row.t[0]).trim(); }),
@@ -2241,11 +2241,11 @@ export function renderListsSection(containerId, names){
           values.sort(function(a,b){ return a.localeCompare(b, 'pt-BR'); });
         }
         var optsVals = values.map(function(v){ return {value:v, label:v}; });
-        if(listName === suffixedName("Pessoas atendidas") && cached && colIdx === colPendencias(cached.headers)){
+        if(listName === nomeListaRelacionada("Pessoas atendidas") && cached && colIdx === colPendencias(cached.headers)){
           // Critérios calculados (não são valores da coluna): entram no topo da lista.
           optsVals = [{value:UA_APOS_VALUE, label:UA_APOS_VALUE}, {value:UA_ANTES_VALUE, label:UA_ANTES_VALUE}].concat(optsVals);
         }
-        if(listName === suffixedName("Pessoas atendidas") && cached && cached.headers[colIdx] === 'MÊS SIAPS'){
+        if(listName === nomeListaRelacionada("Pessoas atendidas") && cached && cached.headers[colIdx] === 'MÊS SIAPS'){
           // Uma opção por janela (mês/ano) citada em alguma célula desta coluna, da mais recente pra mais antiga.
           // A do mês de referência do cartão "Em comum com o SIAPS" vem marcada como "igual ao cartão".
           var refOpt = refMesSiaps();
@@ -2319,7 +2319,7 @@ export function renderListsSection(containerId, names){
         // Pessoas atendidas: recalcula só com os atendimentos/participações da eMulti escolhida.
         var nomeLista = card.getAttribute('data-list-card');
         if(ehListaCalculadaPorPill(nomeLista) && listModel[sk]){
-          var novoPessoas = nomeLista === suffixedName("Novas pessoas") ? novasPessoasDaLista(sk) : pessoasAtendidasDaLista(sk);
+          var novoPessoas = nomeLista === nomeListaRelacionada("Novas pessoas") ? novasPessoasDaLista(sk) : pessoasAtendidasDaLista(sk);
           fonteListas()[nomeLista] = novoPessoas;
           listModel[sk] = construirModeloLista(nomeLista, novoPessoas, listModel[sk], sk);
         }

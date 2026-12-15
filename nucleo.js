@@ -63,6 +63,21 @@ export function suffixedName(baseName){
   return baseName + " — " + estadoApp.currentEquipes.map(function(e){ return e.suffix; }).join('+');
 }
 
+// Chave das "Listas relacionadas" (abas M1/M2). As listas não seguem o filtro de Equipe do topo
+// (estadoApp.listasSheets é montado com TODAS as eMulti), então o nome delas também não pode depender
+// da equipe marcada: com uma eMulti só no topo, suffixedName dava "Atendimentos — Centro", que não
+// existe em listasSheets ("Atendimentos — Centro+Croatá+Pedreira"), e as listas sumiam.
+export function nomeListaRelacionada(baseName){
+  return baseName + " — " + EQUIPES.map(function(e){ return e.suffix; }).join('+');
+}
+
+// Aba `baseName` de um cache de exibição: listasSheets usa a chave das listas relacionadas;
+// latestSheets (filtrado pelo topo), a chave da equipe atual.
+export function abaDaFonte(fonte, baseName){
+  if(!fonte) return undefined;
+  return fonte[fonte === estadoApp.listasSheets ? nomeListaRelacionada(baseName) : suffixedName(baseName)];
+}
+
 export function displayListName(name){
   // remove o sufixo " — Centro"/" — Croatá" só pra exibição (o título da
   // equipe já aparece no topo da página). Esse sufixo agora é só uma
@@ -2142,7 +2157,7 @@ export function init_nucleo_dados(){
 
 // ---------- Listas complementares ----------
 // As abas M1 e M2 mostram as MESMAS 7 tabelas, na mesma ordem.
-function listasComplementaresNomes(){ return ["Atendimentos", "Participantes Ativ. Coletiva", "Pessoas atendidas", "Novas pessoas", "Busca-Ativa", "Resumo Reuniões", "Resumo Atividade Coletiva"].map(suffixedName); }
+function listasComplementaresNomes(){ return ["Atendimentos", "Participantes Ativ. Coletiva", "Pessoas atendidas", "Novas pessoas", "Busca-Ativa", "Resumo Reuniões", "Resumo Atividade Coletiva"].map(nomeListaRelacionada); }
 
 export function m1ListNames(){ return listasComplementaresNomes(); }
 
