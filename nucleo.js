@@ -409,8 +409,7 @@ export function colTotalProfEmulti(headerRow){
 export function criarCalculadoraTotalProfEmulti(partHeader){
   var iReal = colTotalProfEmulti(partHeader);
   var profCols = [colRespParticipantes(partHeader)].concat(
-      ["profissional 1","profissional 2","profissional 3","profissional 4","profissional 5"]
-        .map(function(n){ return colIndex(partHeader, n); })
+      colsProfissionalNumeradas(partHeader)
     )
     .filter(function(i){ return i >= 0; });
   var podeVirtual = profissionaisRoster.length > 0 && profCols.length > 0;
@@ -458,8 +457,7 @@ export function avisarNomesProfissionaisSemMatch(partRows){
   if(!partRows || partRows.length < 2 || !profissionaisRoster.length) return;
   var partHeader = partRows[0];
   var cols = [colRespParticipantes(partHeader)].concat(
-      ["profissional 1","profissional 2","profissional 3","profissional 4","profissional 5"]
-        .map(function(n){ return colIndex(partHeader, n); })
+      colsProfissionalNumeradas(partHeader)
     ).filter(function(i){ return i >= 0; });
   var roster = [], vistosRoster = {};
   profissionaisRoster.forEach(function(p){
@@ -594,15 +592,15 @@ function criarLigacaoAtividadesSemCache(partRows, racHeader, todasPartRows){
   // Profissional 1..5) — usadas pra listar os NOMES da atividade.
   var iRespLig = colRespParticipantes(partHeader);
   var colsProfLig = [iRespLig].concat(
-      ["profissional 1","profissional 2","profissional 3","profissional 4","profissional 5"]
-        .map(function(n){ return colIndex(partHeader, n); })
+      colsProfissionalNumeradas(partHeader)
     ).filter(function(i){ return i >= 0; });
   // Equipe de cada profissional envolvido (coluna "equipe profissional N", texto do INE no PEC,
   // ex.: "ESF VILA NAIARA - 0001538691"); planilhas antigas não têm essas colunas.
   var equipeDaColProf = {};
-  [1,2,3,4,5].forEach(function(n){
-    var ip = colIndex(partHeader, "profissional "+n), ie = colIndex(partHeader, "equipe profissional "+n);
-    if(ip >= 0 && ie >= 0) equipeDaColProf[ip] = ie;
+  colsProfissionalNumeradas(partHeader).forEach(function(ip){
+    var n = String(partHeader[ip]).replace(/\D+/g, "");
+    var ie = colIndex(partHeader, "equipe profissional "+n);
+    if(ie >= 0) equipeDaColProf[ip] = ie;
   });
   function profissionaisDaLinha(r, equipesAtiv){
     var vistos = {}, lista = [];
@@ -748,12 +746,7 @@ export function calcularIndicadoresDoPeriodo(wb, periodo){
   // numerador do M1 contaria participações coletivas conduzidas só por
   // profissionais de fora da eMulti (outros programas/equipes).
   var iPResp = colRespParticipantes(partHeader);
-  var iPProf1 = colIndex(partHeader, "profissional 1");
-  var iPProf2 = colIndex(partHeader, "profissional 2");
-  var iPProf3 = colIndex(partHeader, "profissional 3");
-  var iPProf4 = colIndex(partHeader, "profissional 4");
-  var iPProf5 = colIndex(partHeader, "profissional 5");
-  var iPProfCols = [iPResp, iPProf1, iPProf2, iPProf3, iPProf4, iPProf5].filter(function(i){ return i>=0; });
+  var iPProfCols = [iPResp].concat(colsProfissionalNumeradas(partHeader)).filter(function(i){ return i>=0; });
   // Se o roster ainda não carregou (vazio) ou nenhuma das colunas de
   // profissional foi encontrada no cabeçalho real da aba, o filtro fica
   // DESLIGADO (conta todas as participações, comportamento antigo) em
@@ -838,7 +831,8 @@ export function calcularIndicadoresDoPeriodo(wb, periodo){
     var totalEmultiPart = ligacaoAtiv ? ligacaoAtiv.total(r) : undefined;
     // Sem ligação com Participantes: confere o responsável na própria linha do Resumo.
     if(totalEmultiPart === undefined && profissionaisRoster.length > 0 && iRacResp >= 0
-       && String(r[iRacResp]||"").trim() !== "" && !nomeEhDaEmulti(r[iRacResp])) return false;
+       && String(r[iRacResp]||"").trim() !== ""
+       && !responsavelEhDaEmultiDaLinha(r[iRacResp], iRacEquipe >= 0 ? r[iRacEquipe] : null)) return false;
     return linhaEntraNaEmulti(totalEmultiPart, iRacEquipe >= 0 ? r[iRacEquipe] : null);
   }
   var racFiltradas = racRows.slice(1).filter(function(r){
@@ -911,7 +905,14 @@ export function calcularIndicadoresDoPeriodo(wb, periodo){
     if(Object.keys(equipesSelecionadasAc).length && !equipesSelecionadasAc[equipeAc]) return;
     totalRelatorioAc += toInt(r[iAcTotal]);
   });
-  var atividadesTotaisListas = racFiltradas.length;
+  // Reunião lançada como atividade coletiva só é ação do M2 com o tema "Discussão de caso / PTS"
+  // (NT 44/2026, Quadro 1). Sem esse tema ela não entra no numerador NEM no denominador.
+  var iRacTema = colIndex(racHeader, "temas_reuniao");
+  function reuniaoRacSemTema(r){
+    return iRacTipo >= 0 && tipoEhReuniao(r[iRacTipo])
+      && (iRacTema < 0 || !temaEhDiscussaoCasoPts(r[iRacTema]));
+  }
+  var atividadesTotaisListas = racFiltradas.filter(function(r){ return !reuniaoRacSemTema(r); }).length;
   var atividadesTotais = Math.max(atividadesTotaisListas, totalRelatorioAc);
   var atividadesTotaisFonte = totalRelatorioAc > atividadesTotaisListas
     ? "TOTAL RELATÓRIO AC" : "Resumo Atividade Coletiva";
@@ -927,11 +928,8 @@ export function calcularIndicadoresDoPeriodo(wb, periodo){
   // outras equipes / intersetorial) só conta como compartilhada quando o tema
   // for "Discussão de caso / Projeto terapêutico singular". Se a aba não
   // tiver coluna de temas, o tema não pode ser confirmado e ela NÃO conta.
-  var iRacTema = colIndex(racHeader, "temas_reuniao");
   var atividadesCompartilhadasListas = racFiltradas.filter(function(r){
-    if(iRacTipo >= 0 && tipoEhReuniao(r[iRacTipo])){
-      if(iRacTema < 0 || !temaEhDiscussaoCasoPts(r[iRacTema])) return false;
-    }
+    if(reuniaoRacSemTema(r)) return false;
     var totalEmultiPart = ligacaoAtiv ? ligacaoAtiv.total(r) : undefined;
     var totalProfGeral = (iRacTotalProf>=0 && r[iRacTotalProf]!=="" && r[iRacTotalProf]!==undefined)
       ? toInt(r[iRacTotalProf])
@@ -946,9 +944,10 @@ export function calcularIndicadoresDoPeriodo(wb, periodo){
   // Ações Interprofissionais", o "X compartilhadas" do gauge). Sem isso,
   // o card continuava mostrando só a contagem da lista detalhada mesmo
   // quando a aba TOTAL RELATÓRIO AC trazia um total mensal maior.
-  var atividadesCompartilhadas = Math.max(atividadesCompartilhadasListas, totalRelatorioAc);
-  var atividadesCompartilhadasFonte = totalRelatorioAc > atividadesCompartilhadasListas
-    ? "TOTAL RELATÓRIO AC" : "Resumo Atividade Coletiva";
+  // TOTAL RELATÓRIO AC é o total de atividades coletivas, não só das compartilhadas: usá-lo
+  // como piso do numerador inflava o M2. Ele continua valendo só para o total (denominador).
+  var atividadesCompartilhadas = atividadesCompartilhadasListas;
+  var atividadesCompartilhadasFonte = "Resumo Atividade Coletiva";
 
   // ---------- Resumo Reuniões ----------
   var rrRows = rowsOf("Resumo Reuniões");
@@ -958,7 +957,7 @@ export function calcularIndicadoresDoPeriodo(wb, periodo){
   var rrFiltradas = rrRows.slice(1).filter(function(r){
     return withinPeriod(parseBRDate(r[iRrData]), periodo.inicio, periodo.fim);
   });
-  var reunioesTotais = rrFiltradas.length;
+  var reunioesRegistradas = rrFiltradas.length;
   // Regra oficial do M2: a reunião só conta como ação compartilhada se
   // (a) o "Tipo" da reunião for um dos 3 aceitos — "Reunião de Equipe",
   // "Reunião com outras equipes de saúde" ou "Reunião intersetorial /
@@ -995,6 +994,10 @@ export function calcularIndicadoresDoPeriodo(wb, periodo){
   var reunioesCompartilhadas = rrFiltradas.filter(function(r){
     return toInt(r[iRrQtd]) >= 2 && reuniaoTipoOk(r) && reuniaoTemDiscussaoCaso(r);
   }).length;
+  // Só a reunião que vale como ação (tipo aceito + tema Discussão de caso/PTS + 2 ou mais
+  // participantes) entra no denominador. As demais não são ação do M2 (NT 44/2026, Quadro 1);
+  // antes todas entravam e o M2 calculado ficava abaixo do SIAPS.
+  var reunioesTotais = reunioesCompartilhadas;
 
 
   // ---------- M2 ----------
@@ -1063,6 +1066,7 @@ export function calcularIndicadoresDoPeriodo(wb, periodo){
       atividadesCompartilhadasListas: atividadesCompartilhadasListas,
       atividadesCompartilhadasFonte: atividadesCompartilhadasFonte,
       reunioesTotais: reunioesTotais,
+      reunioesRegistradas: reunioesRegistradas,
       reunioesCompartilhadas: reunioesCompartilhadas,
       reunioesCompartilhadasContrib: reunioesCompartilhadasContrib,
       denominadorM2: denominadorM2,
@@ -1536,13 +1540,25 @@ export function nomeEhDaEmulti(nome){
 // conduzida por responsável de fora da eMulti é excluída, mesmo que algum profissional
 // envolvido seja da eMulti. `ok(linha)` -> true se a linha pode entrar. Sem roster carregado
 // ou sem coluna de responsável o filtro fica inativo (ok sempre true), como os demais.
+// O responsável precisa ser da MESMA eMulti da linha (coluna "Equipe - Unidade"), não de qualquer
+// eMulti: uma coletiva da Pedreira lançada também na linha do Centro conta só na Pedreira, como no
+// SIAPS. Linha sem coluna de equipe, ou com equipe que não é eMulti conhecida, fica na regra antiga.
 export function criarFiltroResponsavelEmulti(headerRow){
   var iResp = colRespParticipantes(headerRow);
+  var iEq = equipeColIndex(headerRow);
   var ativo = profissionaisRoster.length > 0 && iResp >= 0;
   return {
     ativo: ativo,
-    ok: function(r){ return !ativo || nomeEhDaEmulti(r[iResp]); }
+    ok: function(r){ return !ativo || responsavelEhDaEmultiDaLinha(r[iResp], iEq >= 0 ? r[iEq] : null); }
   };
+}
+
+export function responsavelEhDaEmultiDaLinha(nome, equipeCelula){
+  if(!nomeEhDaEmulti(nome)) return false;
+  if(equipeCelula === null || equipeCelula === undefined) return true;
+  var eqs = equipesDaUnidade(equipeCelula);
+  if(!eqs.length) return true;
+  return nomeEhDaEmultiDasEquipes(nome, eqs);
 }
 
 // Igual a nomeEhDaEmulti, mas só vale se o profissional está cadastrado (aba PROFISSIONAIS) em
@@ -1997,6 +2013,19 @@ export function fmtBRDate(d){
 
 export function withinPeriod(dateVal, inicio, fim){
   return dateVal && dateVal >= inicio && dateVal <= fim;
+}
+
+// Colunas "profissional 1", "profissional 2"... "profissional N" de Participantes Ativ. Coletiva,
+// na ordem do número. O script de extração grava quantas colunas a maior atividade precisar
+// (antes parava em 5), então não dá para fixar a lista. Não pega "equipe profissional N".
+export function colsProfissionalNumeradas(headerRow){
+  var achadas = [];
+  (headerRow || []).forEach(function(h, i){
+    var m = /^PROFISSIONAL[\s_]+(\d+)$/.exec(normalizeText(h).trim());
+    if(m) achadas.push({i: i, n: +m[1]});
+  });
+  achadas.sort(function(a, b){ return a.n - b.n; });
+  return achadas.map(function(a){ return a.i; });
 }
 
 export function colIndex(headerRow, name){

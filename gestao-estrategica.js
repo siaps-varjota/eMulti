@@ -12,6 +12,7 @@
 // ======================================================================
 
 import {
+  colsProfissionalNumeradas,
   EQUIPES, estadoApp, calcularSerieTendencia, colIndex, sheetToRows, parseBRDate,
   filtrarLinhasPorEquipe, filtrarAtividadesColetivasPorEquipe, criarFiltroResponsavelEmulti,
   profissionaisRoster, normalizeText, escapeHtml, createMultiSelect, monthShortLabel,
@@ -122,7 +123,7 @@ function participacoes(eqs) {
     var iD = colIndex(h, 'data'), iN = colIndex(h, 'participante'), iT = colIndex(h, 'tipo_atividade');
     if (iD < 0) return [];
     var resp = criarFiltroResponsavelEmulti(h);
-    var colsProf = [colRespParticipantes(h)].concat([1, 2, 3, 4, 5].map(function (n) { return colIndex(h, 'profissional ' + n); })).filter(function (i) { return i >= 0; });
+    var colsProf = [colRespParticipantes(h)].concat(colsProfissionalNumeradas(h)).filter(function (i) { return i >= 0; });
     var out = [];
     rows.slice(1).forEach(function (r) {
       if (!resp.ok(r)) return;
@@ -937,7 +938,7 @@ function calcRede(eqs) {
   var f = filtrarAtividadesColetivasPorEquipe(latestRawSheets['Participantes Ativ. Coletiva'], latestRawSheets['Resumo Atividade Coletiva'], eqs);
   var rows = f && f.part ? sheetToRows(f.part) : [];
   var h = rows[0] || [], iD = colIndex(h, 'data'), iId = colIndex(h, 'id_atividade'), iR = 3, iT = colIndex(h, 'tipo_atividade');
-  var iProfs = [1, 2, 3, 4, 5].map(function (n) { return colIndex(h, 'profissional ' + n); }).filter(function (i) { return i >= 0; });
+  var iProfs = colsProfissionalNumeradas(h);
   var ativ = {};
   rows.slice(1).forEach(function (r) {
     var d = parseBRDate(r[iD]);

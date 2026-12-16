@@ -8,6 +8,7 @@
 // janela móvel de 4 meses, e nota = pontos M1 x 6 + pontos M2 x 4).
 // ======================================================================
 import {
+  colsProfissionalNumeradas,
   estadoApp, EQUIPES, QUAD_LABELS, CLASS_PILL_HEX, calcularSerieTendencia, classificarM1, classificarM2,
   classificarDesempenho, createMultiSelect, escapeHtml, filtrarLinhasPorEquipe,
   filtrarAtividadesColetivasPorEquipe, suffixedName, monthShortLabel,
@@ -66,9 +67,8 @@ function comEquipe(eq, fn) {
   try { return fn(); } finally { estadoApp.currentEquipes = salvo; estadoApp.officialOverrides = salvoOv; estadoApp.currentUnidades = salvoUn; }
 }
 
-var COLS_PROF_PART = ['profissional 1', 'profissional 2', 'profissional 3', 'profissional 4', 'profissional 5'];
 function colsProfPart(header) {
-  return [colRespParticipantes(header)].concat(COLS_PROF_PART.map(function (n) { return colIndex(header, n); }))
+  return [colRespParticipantes(header)].concat(colsProfissionalNumeradas(header))
     .filter(function (i) { return i >= 0; });
 }
 function chaveProf(nome) { return normalizarNomeProf(nome); }
