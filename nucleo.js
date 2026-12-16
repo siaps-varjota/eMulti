@@ -597,6 +597,13 @@ function criarLigacaoAtividadesSemCache(partRows, racHeader, todasPartRows){
       ["profissional 1","profissional 2","profissional 3","profissional 4","profissional 5"]
         .map(function(n){ return colIndex(partHeader, n); })
     ).filter(function(i){ return i >= 0; });
+  // Equipe de cada profissional envolvido (coluna "equipe profissional N", texto do INE no PEC,
+  // ex.: "ESF VILA NAIARA - 0001538691"); planilhas antigas não têm essas colunas.
+  var equipeDaColProf = {};
+  [1,2,3,4,5].forEach(function(n){
+    var ip = colIndex(partHeader, "profissional "+n), ie = colIndex(partHeader, "equipe profissional "+n);
+    if(ip >= 0 && ie >= 0) equipeDaColProf[ip] = ie;
+  });
   function profissionaisDaLinha(r, equipesAtiv){
     var vistos = {}, lista = [];
     colsProfLig.forEach(function(ci){
@@ -611,8 +618,10 @@ function criarLigacaoAtividadesSemCache(partRows, racHeader, todasPartRows){
       // (Resumo/Participantes têm uma linha por eMulti). Se nenhuma bater, usa o cadastro.
       var eqsCad = EQUIPES.filter(function(eq){ return nomeEhDaEmultiDasEquipes(nome, [eq]); });
       var eqsAtiv = equipesAtiv ? eqsCad.filter(function(eq){ return equipesAtiv[eq.key]; }) : [];
+      var ie = equipeDaColProf[ci];
       vistos[k] = {nome:limparNomeResponsavel(nome), responsavel:(ci === iRespLig), emulti:nomeEhDaEmulti(nome),
-        equipes:(eqsAtiv.length ? eqsAtiv : eqsCad).map(function(eq){ return eq.suffix; })};
+        equipes:(eqsAtiv.length ? eqsAtiv : eqsCad).map(function(eq){ return eq.suffix; }),
+        equipeTexto:(ie !== undefined ? String(r[ie]===undefined||r[ie]===null ? "" : r[ie]).trim() : "")};
       lista.push(vistos[k]);
     });
     // Responsável primeiro, depois os demais na ordem das colunas.
@@ -1331,6 +1340,16 @@ export function temAvisoSemVinculo(nome){
   var r = RE_AVISO_SEM_VINCULO.test(String(nome===undefined||nome===null ? "" : nome));
   RE_AVISO_SEM_VINCULO.lastIndex = 0;
   return r;
+}
+
+// Equipe de um profissional da atividade (item de profissionaisPorAtividade) para exibição:
+// "eMulti Centro" pelo cadastro; fora da eMulti, a equipe do PEC sem o número do INE
+// ("ESF VILA NAIARA", "ESB SEDE"); "" quando a planilha não trouxe a equipe.
+export function equipeDoProfissionalTexto(p){
+  if(!p) return "";
+  if(p.emulti) return "eMulti" + ((p.equipes && p.equipes.length) ? " " + p.equipes.join(" + ") : "");
+  var t = String(p.equipeTexto || "").replace(/\s*-?\s*\d{6,}\s*$/, "").replace(/^\s*\d{6,}\s*-\s*/, "").replace(/\s+/g, " ").trim();
+  return t;
 }
 
 // Profissionais de cada linha do "Resumo Atividade Coletiva" (WeakMap:
