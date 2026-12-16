@@ -533,6 +533,7 @@ function criarLigacaoAtividadesSemCache(partRows, racHeader, todasPartRows){
     return d ? (d.getFullYear()+"-"+d.getMonth()+"-"+d.getDate()) : String(v||"").trim();
   }
   var idP = colIndex(partHeader, "id_atividade"), idR = colIndex(racHeader, "id_atividade");
+  function qtdKey(v){ var n = parseInt(String(v==null?"":v).replace(/\D+/g,""), 10); return isNaN(n) ? "" : String(n); }
   function limpa(v){ return normalizeText(limparNomeResponsavel(v)).replace(/\s+/g," ").trim(); }
   // Em quais eMulti a atividade aparece na planilha (uma linha por eMulti), olhando Participantes
   // SEM filtro de equipe (todasPartRows). Chave sem equipe: ID da atividade, ou data+responsável+tipo.
@@ -540,21 +541,29 @@ function criarLigacaoAtividadesSemCache(partRows, racHeader, todasPartRows){
   var oH = origemEq[0] || [];
   var oId = colIndex(oH, "id_atividade"), oD = colIndex(oH, "data"), oR = colIndex(oH, "responsavel"), oT = colIndex(oH, "tipo_atividade");
   var oE = colIndex(oH, "equipe_unidade"); if(oE < 0) oE = equipeColIndex(oH);
-  function chaveSemEquipe(id, d, resp, tipo){
+  var oQ = colIndex(oH, "qtd_participantes_atividade");
+  // Sem ID, o Nº de participantes ajuda a separar atividades do MESMO responsável no MESMO dia
+  // (ex.: três educações em saúde num dia, com turmas diferentes).
+  function chaveSemEquipe(id, d, resp, tipo, qtd){
     id = String(id||"").trim();
-    return id ? "id:"+id : "dr:"+[dataKey(d), limpa(resp), limpa(tipo)].join("|");
+    return id ? "id:"+id : "dr:"+[dataKey(d), limpa(resp), limpa(tipo), qtdKey(qtd)].join("|");
   }
   var equipesPorAtividade = {};
   if(oE >= 0){
     origemEq.slice(1).forEach(function(r){
-      var k = chaveSemEquipe(oId>=0 ? r[oId] : "", oD>=0 ? r[oD] : "", oR>=0 ? r[oR] : "", oT>=0 ? r[oT] : "");
-      (equipesPorAtividade[k] = equipesPorAtividade[k] || {})[eqKey(r[oE])] = true;
+      var args = [oId>=0 ? r[oId] : "", oD>=0 ? r[oD] : "", oR>=0 ? r[oR] : "", oT>=0 ? r[oT] : ""];
+      [chaveSemEquipe.apply(null, args.concat([oQ>=0 ? r[oQ] : ""])), chaveSemEquipe.apply(null, args.concat([""]))].forEach(function(k){
+        (equipesPorAtividade[k] = equipesPorAtividade[k] || {})[eqKey(r[oE])] = true;
+      });
     });
   }
   var rcId = colIndex(racHeader, "id_atividade"), rcD = colIndex(racHeader, "data"), rcR = colIndex(racHeader, "responsavel"), rcT = colIndex(racHeader, "tipo_atividade");
+  var rcQ = colIndex(racHeader, "qtd_participantes");
   var rcE = colIndex(racHeader, "equipe_unidade"); if(rcE < 0) rcE = equipeColIndex(racHeader);
   function equipesDaAtividadeRac(racRow){
-    var k = chaveSemEquipe(rcId>=0 ? racRow[rcId] : "", rcD>=0 ? racRow[rcD] : "", rcR>=0 ? racRow[rcR] : "", rcT>=0 ? racRow[rcT] : "");
+    var args = [rcId>=0 ? racRow[rcId] : "", rcD>=0 ? racRow[rcD] : "", rcR>=0 ? racRow[rcR] : "", rcT>=0 ? racRow[rcT] : ""];
+    var k = chaveSemEquipe.apply(null, args.concat([rcQ>=0 ? racRow[rcQ] : ""]));
+    if(!equipesPorAtividade[k]) k = chaveSemEquipe.apply(null, args.concat([""]));
     var t = Object.assign({}, equipesPorAtividade[k] || {});
     if(rcE >= 0) t[eqKey(racRow[rcE])] = true;
     return t;
@@ -572,7 +581,16 @@ function criarLigacaoAtividadesSemCache(partRows, racHeader, todasPartRows){
   var eR = colIndex(racHeader,"equipe_unidade"); if(eR<0) eR = equipeColIndex(racHeader);
   var rP = colIndex(partHeader,"responsavel"), rR = colIndex(racHeader,"responsavel");
   var tP = colIndex(partHeader,"tipo_atividade"), tR = colIndex(racHeader,"tipo_atividade");
+  var qP = colIndex(partHeader,"qtd_participantes_atividade"), qR = colIndex(racHeader,"qtd_participantes");
   if(dP>=0 && dR>=0 && rP>=0 && rR>=0){
+    // Sem ID: o MESMO responsável pode ter várias atividades no MESMO dia, com pessoas
+    // diferentes. O Nº de participantes separa a maioria delas; só se nenhuma bater é que
+    // cai na chave sem ele (que junta as atividades do dia).
+    if(eP>=0 && eR>=0 && tP>=0 && tR>=0 && qP>=0 && qR>=0){
+      niveis.push({nome:"data+equipe+responsavel+tipo+qtd_participantes",
+        kp:function(r){ var q = qtdKey(r[qP]); return q ? [dataKey(r[dP]), eqKey(r[eP]), limpa(r[rP]), limpa(r[tP]), q].join("|") : ""; },
+        kr:function(r){ var q = qtdKey(r[qR]); return q ? [dataKey(r[dR]), eqKey(r[eR]), limpa(r[rR]), limpa(r[tR]), q].join("|") : ""; }});
+    }
     if(eP>=0 && eR>=0 && tP>=0 && tR>=0){
       niveis.push({nome:"data+equipe+responsavel+tipo",
         kp:function(r){ return [dataKey(r[dP]), eqKey(r[eP]), limpa(r[rP]), limpa(r[tP])].join("|"); },
