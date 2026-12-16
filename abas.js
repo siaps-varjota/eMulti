@@ -1572,7 +1572,14 @@ export function montarSheetsCache(wb){
   // Mapa ID da atividade -> total de profissionais da eMulti (calculado a
   // partir de Participantes Ativ. Coletiva) pra exibir a coluna "Total de
   // Profissionais da EMulti" nas duas listas.
+  // A aba é achada pelo nome de exibição, não por suffixedName: listasSheets é montado com TODAS
+  // as eMulti ("… — Centro+Croatá+Pedreira") e suffixedName segue a equipe do topo ("… — Centro").
+  // Com uma eMulti só no topo a aba não era achada, a ligação Resumo -> Participantes não existia e o
+  // modal "Detalhes da atividade coletiva" ficava sem os nomes dos profissionais.
   var nomePartAba = suffixedName("Participantes Ativ. Coletiva");
+  if(!wb.Sheets[nomePartAba]){
+    nomePartAba = (wb.SheetNames || []).filter(function(n){ return displayListName(n) === "Participantes Ativ. Coletiva"; })[0] || nomePartAba;
+  }
   var wsPart = wb.Sheets[nomePartAba];
   var partRowsBrutas = wsPart ? sheetToRows(wsPart).filter(function(r){
     return r.some(function(c){ return String(c).trim() !== ""; });
