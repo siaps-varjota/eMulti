@@ -4,7 +4,7 @@
 // Cada seção "=== módulo: ... ===" corresponde a um arquivo original.
 // ======================================================================
 
-import { tipoCalculo, JANELA_MESES, mesesElapsedDosQuadsSelecionadosUniao, colPendencias, colUltimaAtualizacao, limparNomeResponsavel, temAvisoSemVinculo, profissionaisRoster, ehProfissionalComparativoEmulti, EQUIPES, TOTAL_PROF_EMULTI_HEADER, profissionaisPorAtividade, calcularJanelaPeriodo, colIndex, colRespParticipantes, colTotalProfEmulti, createMultiSelect, dateColIndexForList, debounce, displayListName, equipeColIndex, escapeHtml, estadoApp, fmtBRDate, fmtDec, fmtInt, listDatasExpandidas, listDateColIdx, listModel, listMonthFilters, monthOptionLabel, monthOptionValue, monthOptionsForList, monthShortLabel, nomeEhDaEmulti, equipesDaEmultiDoProfissional, normalizeText, parseBRDate, suffixedName, nomeListaRelacionada, abaDaFonte, temaEhDiscussaoCasoPts, tipoEhReuniao, toInt, withinPeriod } from './nucleo.js';
+import { tipoCalculo, JANELA_MESES, mesesElapsedDosQuadsSelecionadosUniao, colPendencias, colUltimaAtualizacao, limparNomeResponsavel, temAvisoSemVinculo, profissionaisRoster, ehProfissionalComparativoEmulti, EQUIPES, TOTAL_PROF_EMULTI_HEADER, profissionaisPorAtividade, equipeDoProfissionalTexto, calcularJanelaPeriodo, colIndex, colRespParticipantes, colTotalProfEmulti, createMultiSelect, dateColIndexForList, debounce, displayListName, equipeColIndex, escapeHtml, estadoApp, fmtBRDate, fmtDec, fmtInt, listDatasExpandidas, listDateColIdx, listModel, listMonthFilters, monthOptionLabel, monthOptionValue, monthOptionsForList, monthShortLabel, nomeEhDaEmulti, equipesDaEmultiDoProfissional, normalizeText, parseBRDate, suffixedName, nomeListaRelacionada, abaDaFonte, temaEhDiscussaoCasoPts, tipoEhReuniao, toInt, withinPeriod } from './nucleo.js';
 import { ACAO_M2_FILTER_VALUE, DIAS_SEM_ATENDIMENTO_HEADER, FAIXAS_DIAS_SEM_ATENDIMENTO, PROF_EMULTI_FILTER_VALUE, riscoCfgBusca, buscaAtivaCompute, diasBucketLabel, profissionalBadgeHtml, riscoTableHtml, wireRiscoFiltros } from './abas.js';
 import { latestWb } from './app.js';
 
@@ -120,10 +120,16 @@ function coletarDadosLista(listName, card, acao){
   var listKeyPdf = card.getAttribute('data-state-key') || listName;
   var mPdf = listModel[listKeyPdf];
   var todasLinhas = mPdf ? mPdf.rows : [];
+  // Resumo Atividade Coletiva: coluna extra com os outros profissionais envolvidos e a equipe de
+  // cada um (eMulti, ESF, ESB...), ligados a Participantes Ativ. Coletiva.
+  var comEnvolvidos = (mPdf ? mPdf.view : []).some(function(row){ return row.envolvidosPdf !== null && row.envolvidosPdf !== undefined; });
   var linhasVisiveis = (mPdf ? mPdf.view : []).map(function(row){
       var celulas = row.t.slice();
-      return idxsPdfOcultos.length ? celulas.filter(function(c,i){ return idxsPdfOcultos.indexOf(i) === -1; }) : celulas;
+      if(idxsPdfOcultos.length) celulas = celulas.filter(function(c,i){ return idxsPdfOcultos.indexOf(i) === -1; });
+      if(comEnvolvidos) celulas.push(row.envolvidosPdf || '—');
+      return celulas;
     });
+  if(comEnvolvidos) headers = headers.concat(['Profissionais envolvidos (equipe)']);
   if(!linhasVisiveis.length){
     alert('Nenhuma linha visível com os filtros atuais dessa lista — ajuste os filtros antes de gerar o '+acao+'.');
     return null;
@@ -353,6 +359,17 @@ var PROF_SEC_FILTER_VALUE = 'prof_sec';
 // Profissionais secundários (envolvidos, sem o responsável) de uma linha da planilha:
 // - Participantes Ativ. Coletiva: colunas "profissional 1" a "profissional 5";
 // - Resumo Atividade Coletiva: nomes ligados a Participantes (profissionaisPorAtividade).
+// Texto "Nome (equipe); Nome (equipe)" dos profissionais envolvidos (sem o responsável) de uma
+// linha do Resumo Atividade Coletiva, para o PDF/Excel. "" quando não há envolvidos; null sem ligação.
+function envolvidosComEquipeTexto(r){
+  var profs = profissionaisPorAtividade.get(r);
+  if(!profs) return null;
+  return profs.filter(function(p){ return !p.responsavel && p.nome; }).map(function(p){
+    var eq = equipeDoProfissionalTexto(p);
+    return p.nome + ' (' + (eq || 'equipe não informada') + ')';
+  }).join('; ');
+}
+
 function secundariosDaLinhaLista(name, headers, r){
   var nomes = [];
   if(ehListaResumoAtividadeColetiva(name)){
@@ -379,6 +396,14 @@ export function colsProfissionaisNumerados(headerRow){
 // profissionais envolvidos) da lista "Participantes Ativ. Coletiva": fica oculta na tela e no PDF
 // (mesma classe .part-col-oculta das colunas "profissional 1..5"; o índice da coluna não muda,
 // então filtros e PDF continuam alinhados).
+// Colunas "equipe profissional 1..N" (equipe de cada envolvido, vinda do PEC): ficam ocultas na
+// lista Participantes, como as colunas "profissional N"; a equipe aparece no modal e no PDF.
+export function colsEquipesProfissionais(headerRow){
+  var idxs = [];
+  (headerRow||[]).forEach(function(h, i){ if(/^EQUIPE[\s_]+PROFISSIONAL[\s_]+\d+$/.test(normalizeText(h).trim())) idxs.push(i); });
+  return idxs;
+}
+
 export function colQtdProfEnvolvidosOculta(headerRow){
   for(var i=0;i<(headerRow||[]).length;i++){
     var h = normalizeText(headerRow[i]);
@@ -619,7 +644,7 @@ function montarDetalhesAtividadeHTML(headers, row){
             + '<span class="part-modal-prof-nome">'+escapeHtml(p.nome)+'</span>'
             + '<span class="part-modal-prof-tags">'
             +   '<span class="part-modal-tag '+(p.responsavel ? 'tag-resp' : 'tag-part')+'">'+(p.responsavel ? 'Responsável' : 'Participante')+'</span>'
-            +   '<span class="part-modal-tag '+(p.emulti ? 'tag-emulti' : 'tag-fora')+'">'+(p.emulti ? ('eMulti' + ((p.equipes && p.equipes.length) ? ' ' + p.equipes.map(escapeHtml).join(' + ') : '')) : 'Fora da eMulti')+'</span>'
+            +   '<span class="part-modal-tag '+(p.emulti ? 'tag-emulti' : 'tag-fora')+'">'+(p.emulti ? escapeHtml(equipeDoProfissionalTexto(p)) : (equipeDoProfissionalTexto(p) ? escapeHtml(equipeDoProfissionalTexto(p)) : 'Fora da eMulti'))+'</span>'
             + '</span></div>';
         }).join('')
       + '<div class="part-modal-nota">'+nEm+' da eMulti · '+(profs.length-nEm)+' de fora da eMulti'
@@ -1436,12 +1461,13 @@ function construirModeloLista(name, cached, anterior, stateKey){
   var isParticipantesColetiva = (displayListName(name) === "Participantes Ativ. Coletiva") && idxsProfNumerados.length > 0;
   // AÇÃO M2 + Ações (Detalhes): Participantes Ativ. Coletiva e Resumo Atividade Coletiva.
   var temAcaoM2 = isParticipantesColetiva || ehListaResumoAtividadeColetiva(name);
+  var idxsEquipesProf = colsEquipesProfissionais(cached.headers);
   var rows = cached.rows.map(function(r, rowIdx){
     var c = [], t = [];
     cached.headers.forEach(function(h, i){
       var v = r[i];
       var str = (v===undefined||v===null) ? '' : String(v);
-      var oculta = isParticipantesColetiva && (idxsProfNumerados.indexOf(i) !== -1 || i === colQtdProfEnvolvidosOculta(cached.headers));
+      var oculta = isParticipantesColetiva && (idxsProfNumerados.indexOf(i) !== -1 || i === colQtdProfEnvolvidosOculta(cached.headers) || idxsEquipesProf.indexOf(i) !== -1);
       if(i === idxProfissionalPessoas){
         c.push('<td data-cell-text="'+encodeURIComponent(str)+'">'+(r.profissionalHtml || escapeHtml(str))+'</td>');
         t.push(str);
@@ -1465,7 +1491,8 @@ function construirModeloLista(name, cached, anterior, stateKey){
       c.push('<td>'+acaoM2BadgeHTML(classificacao, detalhesIconeBtnHTML(name, rowIdx))+'</td>'); t.push(classificacao.label);
     }
     return {c:c, t:t, s:undefined, ua:{antes:!!r.atendAntesUA, depois:!!r.atendDepoisUA},
-            sec: temAcaoM2 ? secundariosDaLinhaLista(name, cached.headers, r) : null};
+            sec: temAcaoM2 ? secundariosDaLinhaLista(name, cached.headers, r) : null,
+            envolvidosPdf: ehListaResumoAtividadeColetiva(name) ? envolvidosComEquipeTexto(r) : null};
   });
   var m = {rows:rows, view:rows.slice(), sortCol:-1, sortDir:''};
   if(anterior && anterior.sortCol >= 0){ m.sortCol = anterior.sortCol; m.sortDir = anterior.sortDir; ordenarModeloLista(stateKey || name, m); }
@@ -1582,7 +1609,7 @@ function renderListCard(name, containerId){
     var isParticipantesColetiva = (displayListName(name) === "Participantes Ativ. Coletiva") && idxsProfNumerados.length > 0;
     var idxsDataExtra = isPessoasAtendidas ? idxsDatasExtraPessoasAtendidas(cached.headers) : [];
     var theadHtml = '<tr>'+cached.headers.map(function(h,i){
-        var oculta = isParticipantesColetiva && (idxsProfNumerados.indexOf(i) !== -1 || i === colQtdProfEnvolvidosOculta(cached.headers));
+        var oculta = isParticipantesColetiva && (idxsProfNumerados.indexOf(i) !== -1 || i === colQtdProfEnvolvidosOculta(cached.headers) || colsEquipesProfissionais(cached.headers).indexOf(i) !== -1);
         if(oculta) return '<th class="part-col-oculta">'+escapeHtml(h)+'</th>';
         var ehDataPadrao = (i === dateColIdx);
         return '<th class="sortable-th'+(idxsDataExtra.indexOf(i) !== -1 ? ' pa-data-extra' : '')+(ehDataPadrao ? ' sort-desc' : '')+'" data-col-idx="'+i+'"'+(ehDataPadrao ? ' data-sort-dir="desc"' : '')+'>'+escapeHtml(h)+'<span class="sort-ind"></span></th>';
@@ -1611,6 +1638,7 @@ function renderListCard(name, containerId){
           return '<option value="'+PROF_EMULTI_FILTER_VALUE+'">Profissional da eMulti</option>' + optProfSecHtml;
         }
         if(isParticipantesColetiva && i === colQtdProfEnvolvidosOculta(cached.headers)) return '';
+        if(isParticipantesColetiva && colsEquipesProfissionais(cached.headers).indexOf(i) !== -1) return '';
         return '<option value="'+i+'">'+escapeHtml(h)+'</option>';
       }).join('')
       + (profSecInserido ? '' : optProfSecHtml)
