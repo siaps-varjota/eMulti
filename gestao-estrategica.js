@@ -937,13 +937,13 @@ function calcRede(eqs) {
   var ini = inicioDoQuad().getTime(), fim = fimDoQuad().getTime();
   var f = filtrarAtividadesColetivasPorEquipe(latestRawSheets['Participantes Ativ. Coletiva'], latestRawSheets['Resumo Atividade Coletiva'], eqs);
   var rows = f && f.part ? sheetToRows(f.part) : [];
-  var h = rows[0] || [], iD = colIndex(h, 'data'), iId = colIndex(h, 'id_atividade'), iR = 3, iT = colIndex(h, 'tipo_atividade');
+  var h = rows[0] || [], iD = colIndex(h, 'data'), iId = colIndex(h, 'id_atividade'), iR = 3, iT = colIndex(h, 'tipo_atividade'), iQ = colIndex(h, 'qtd_participantes_atividade');
   var iProfs = colsProfissionalNumeradas(h);
   var ativ = {};
   rows.slice(1).forEach(function (r) {
     var d = parseBRDate(r[iD]);
     if (!d || d.getTime() < ini || d.getTime() > fim) return;
-    var id = iId >= 0 && String(r[iId] || '').trim() ? 'id:' + String(r[iId]).trim() : [dia(d).getTime(), limparNomeResponsavel(r[iR]), iT >= 0 ? r[iT] : ''].join('|');
+    var id = iId >= 0 && String(r[iId] || '').trim() ? 'id:' + String(r[iId]).trim() : [dia(d).getTime(), limparNomeResponsavel(r[iR]), iT >= 0 ? r[iT] : '', iQ >= 0 ? r[iQ] : ''].join('|');
     var a = ativ[id] = ativ[id] || {};
     [limparNomeResponsavel(r[iR])].concat(iProfs.map(function (i) { return String(r[i] || '').trim(); })).forEach(function (n) {
       if (n) a[normalizarNomeProf(n)] = n;
@@ -1169,11 +1169,11 @@ function calcQualidade(eq) {
     });
   }
   if (part.length > 1) {
-    var hp = part[0], jD = colIndex(hp, 'data'), jId = colIndex(hp, 'id_atividade'), jN = colIndex(hp, 'participante'), vistas = {};
+    var hp = part[0], jD = colIndex(hp, 'data'), jId = colIndex(hp, 'id_atividade'), jN = colIndex(hp, 'participante'), jT = colIndex(hp, 'tipo_atividade'), jQ = colIndex(hp, 'qtd_participantes_atividade'), vistas = {};
     part.slice(1).forEach(function (r) {
       var d = parseBRDate(r[jD]); if (!d) return;
       var i = idx[d.getFullYear() + '-' + d.getMonth()]; if (i === undefined) return;
-      var id = jId >= 0 && String(r[jId] || '').trim() ? String(r[jId]).trim() : dia(d).getTime() + '|' + limparNomeResponsavel(r[3]);
+      var id = jId >= 0 && String(r[jId] || '').trim() ? String(r[jId]).trim() : [dia(d).getTime(), limparNomeResponsavel(r[3]), jT >= 0 ? r[jT] : '', jQ >= 0 ? r[jQ] : ''].join('|');
       var semL = jN >= 0 && String(r[jN] || '').trim().indexOf('(sem lista nominal') === 0;
       if (!vistas[id]) { vistas[id] = true; semLista[i].t++; if (semL) {
         semLista[i].n++;

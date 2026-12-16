@@ -384,6 +384,10 @@ function secundariosDaLinhaLista(name, headers, r){
   return nomes.filter(function(n){ var k = normalizeText(n); if(vistos[k]) return false; vistos[k] = true; return true; });
 }
 
+function colIndexIdAtividadeExato(headers){
+  return (headers || []).findIndex(function(h){ return normalizeText(h).trim() === 'ID_ATIVIDADE'; });
+}
+
 export function colsProfissionaisNumerados(headerRow){
   return colsProfissionalNumeradas(headerRow);
 }
@@ -1458,12 +1462,15 @@ function construirModeloLista(name, cached, anterior, stateKey){
   // AÇÃO M2 + Ações (Detalhes): Participantes Ativ. Coletiva e Resumo Atividade Coletiva.
   var temAcaoM2 = isParticipantesColetiva || ehListaResumoAtividadeColetiva(name);
   var idxsEquipesProf = colsEquipesProfissionais(cached.headers);
+  // id_atividade (gerado pelo script só pra ligar Resumo e Participantes): oculto na tela e no PDF.
+  var idxIdAtividade = colIndexIdAtividadeExato(cached.headers);
   var rows = cached.rows.map(function(r, rowIdx){
     var c = [], t = [];
     cached.headers.forEach(function(h, i){
       var v = r[i];
       var str = (v===undefined||v===null) ? '' : String(v);
-      var oculta = isParticipantesColetiva && (idxsProfNumerados.indexOf(i) !== -1 || i === colQtdProfEnvolvidosOculta(cached.headers) || idxsEquipesProf.indexOf(i) !== -1);
+      var oculta = (isParticipantesColetiva && (idxsProfNumerados.indexOf(i) !== -1 || i === colQtdProfEnvolvidosOculta(cached.headers) || idxsEquipesProf.indexOf(i) !== -1))
+        || (temAcaoM2 && i === idxIdAtividade);
       if(i === idxProfissionalPessoas){
         c.push('<td data-cell-text="'+encodeURIComponent(str)+'">'+(r.profissionalHtml || escapeHtml(str))+'</td>');
         t.push(str);
@@ -1605,7 +1612,8 @@ function renderListCard(name, containerId){
     var isParticipantesColetiva = (displayListName(name) === "Participantes Ativ. Coletiva") && idxsProfNumerados.length > 0;
     var idxsDataExtra = isPessoasAtendidas ? idxsDatasExtraPessoasAtendidas(cached.headers) : [];
     var theadHtml = '<tr>'+cached.headers.map(function(h,i){
-        var oculta = isParticipantesColetiva && (idxsProfNumerados.indexOf(i) !== -1 || i === colQtdProfEnvolvidosOculta(cached.headers) || colsEquipesProfissionais(cached.headers).indexOf(i) !== -1);
+        var oculta = (isParticipantesColetiva && (idxsProfNumerados.indexOf(i) !== -1 || i === colQtdProfEnvolvidosOculta(cached.headers) || colsEquipesProfissionais(cached.headers).indexOf(i) !== -1))
+          || ((isParticipantesColetiva || ehListaResumoAtividadeColetiva(name)) && i === colIndexIdAtividadeExato(cached.headers));
         if(oculta) return '<th class="part-col-oculta">'+escapeHtml(h)+'</th>';
         var ehDataPadrao = (i === dateColIdx);
         return '<th class="sortable-th'+(idxsDataExtra.indexOf(i) !== -1 ? ' pa-data-extra' : '')+(ehDataPadrao ? ' sort-desc' : '')+'" data-col-idx="'+i+'"'+(ehDataPadrao ? ' data-sort-dir="desc"' : '')+'>'+escapeHtml(h)+'<span class="sort-ind"></span></th>';
