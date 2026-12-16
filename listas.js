@@ -4,7 +4,7 @@
 // Cada seção "=== módulo: ... ===" corresponde a um arquivo original.
 // ======================================================================
 
-import { tipoCalculo, JANELA_MESES, mesesElapsedDosQuadsSelecionadosUniao, colPendencias, colUltimaAtualizacao, limparNomeResponsavel, temAvisoSemVinculo, profissionaisRoster, ehProfissionalComparativoEmulti, EQUIPES, TOTAL_PROF_EMULTI_HEADER, profissionaisPorAtividade, equipeDoProfissionalTexto, calcularJanelaPeriodo, colIndex, colRespParticipantes, colTotalProfEmulti, createMultiSelect, dateColIndexForList, debounce, displayListName, equipeColIndex, escapeHtml, estadoApp, fmtBRDate, fmtDec, fmtInt, listDatasExpandidas, listDateColIdx, listModel, listMonthFilters, monthOptionLabel, monthOptionValue, monthOptionsForList, monthShortLabel, nomeEhDaEmulti, equipesDaEmultiDoProfissional, normalizeText, parseBRDate, suffixedName, nomeListaRelacionada, abaDaFonte, temaEhDiscussaoCasoPts, tipoEhReuniao, toInt, withinPeriod } from './nucleo.js';
+import { colsProfissionalNumeradas, tipoCalculo, JANELA_MESES, mesesElapsedDosQuadsSelecionadosUniao, colPendencias, colUltimaAtualizacao, limparNomeResponsavel, temAvisoSemVinculo, profissionaisRoster, ehProfissionalComparativoEmulti, EQUIPES, TOTAL_PROF_EMULTI_HEADER, profissionaisPorAtividade, equipeDoProfissionalTexto, calcularJanelaPeriodo, colIndex, colRespParticipantes, colTotalProfEmulti, createMultiSelect, dateColIndexForList, debounce, displayListName, equipeColIndex, escapeHtml, estadoApp, fmtBRDate, fmtDec, fmtInt, listDatasExpandidas, listDateColIdx, listModel, listMonthFilters, monthOptionLabel, monthOptionValue, monthOptionsForList, monthShortLabel, nomeEhDaEmulti, equipesDaEmultiDoProfissional, normalizeText, parseBRDate, suffixedName, nomeListaRelacionada, abaDaFonte, temaEhDiscussaoCasoPts, tipoEhReuniao, toInt, withinPeriod } from './nucleo.js';
 import { ACAO_M2_FILTER_VALUE, DIAS_SEM_ATENDIMENTO_HEADER, FAIXAS_DIAS_SEM_ATENDIMENTO, PROF_EMULTI_FILTER_VALUE, riscoCfgBusca, buscaAtivaCompute, diasBucketLabel, profissionalBadgeHtml, riscoTableHtml, wireRiscoFiltros } from './abas.js';
 import { latestWb } from './app.js';
 
@@ -317,10 +317,7 @@ export function gerarPdfLista(listName, card, btn){
 // parava na primeira batida ("profissional 1"), então ignorava o
 // Responsável e as colunas 2 a 5.
 export function colsProfissionaisParticipantes(headerRow){
-  var idxs = [colRespParticipantes(headerRow)].concat(
-      ["profissional 1","profissional 2","profissional 3","profissional 4","profissional 5"]
-        .map(function(n){ return colIndex(headerRow, n); })
-    )
+  var idxs = [colRespParticipantes(headerRow)].concat(colsProfissionalNumeradas(headerRow))
     .filter(function(i){ return i>=0; });
   if(idxs.length) return idxs;
   var single = profissionalColIndex(headerRow);
@@ -388,8 +385,7 @@ function secundariosDaLinhaLista(name, headers, r){
 }
 
 export function colsProfissionaisNumerados(headerRow){
-  var nomes = ["profissional 1","profissional 2","profissional 3","profissional 4","profissional 5"];
-  return nomes.map(function(n){ return colIndex(headerRow, n); }).filter(function(i){ return i>=0; });
+  return colsProfissionalNumeradas(headerRow);
 }
 
 // Coluna "Quantidade Profissionais Envolvidos" (qualquer grafia com Quantidade/Qtd/Nº de
