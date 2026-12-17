@@ -697,6 +697,16 @@ function criarLigacaoAtividadesSemCache(partRows, racHeader, todasPartRows){
   };
 }
 
+// Total de profissionais de uma linha do Resumo Atividade Coletiva: a coluna "Qtd total de
+// profissionais" (ou 1 + envolvidos), mas nunca menos que os profissionais NOMEADOS na ligação
+// com Participantes Ativ. Coletiva (responsável + profissional 1..N). Assim um envolvido de fora
+// da eMulti que está nos nomes conta, mesmo quando o número do Resumo veio menor.
+export function totalProfissionaisDaAtividade(r, iTot, iEnv, profs){
+  var tot = (iTot>=0 && r[iTot]!=="" && r[iTot]!==undefined && r[iTot]!==null) ? toInt(r[iTot]) : 1+toInt(iEnv>=0 ? r[iEnv] : 0);
+  if(profs && profs.length > tot) tot = profs.length;
+  return tot;
+}
+
 // Motor de cálculo: recebe o "workbook" (abas já em formato de matriz de
 // linhas) e o período {inicio, fim} (objetos Date) e calcula M1, M2 e o
 // Desempenho quadrimestral direto dos dados brutos — replica a lógica do
@@ -949,9 +959,7 @@ export function calcularIndicadoresDoPeriodo(wb, periodo){
   var atividadesCompartilhadasListas = racFiltradas.filter(function(r){
     if(reuniaoRacSemTema(r)) return false;
     var totalEmultiPart = ligacaoAtiv ? ligacaoAtiv.total(r) : undefined;
-    var totalProfGeral = (iRacTotalProf>=0 && r[iRacTotalProf]!=="" && r[iRacTotalProf]!==undefined)
-      ? toInt(r[iRacTotalProf])
-      : 1+toInt(r[iRacProfEnv]);
+    var totalProfGeral = totalProfissionaisDaAtividade(r, iRacTotalProf, iRacProfEnv, ligacaoAtiv ? ligacaoAtiv.profissionais(r) : undefined);
     // Sem ligação com Participantes não dá pra checar a eMulti: não
     // zera a atividade por isso (mantém só a regra de 2+ profissionais).
     var temEmulti = (totalEmultiPart === undefined) ? true : totalEmultiPart >= 1;
