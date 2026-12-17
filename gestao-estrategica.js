@@ -114,7 +114,7 @@ function atendimentos(eqs) {
     return out;
   });
 }
-// Participações em atividades coletivas das equipes (responsável da eMulti): [{nome, d, tipo}]
+// Participações em atividades coletivas das equipes (profissional da eMulti como responsável ou secundário): [{nome, d, tipo}]
 function participacoes(eqs) {
   return cache('part|' + eqs.map(function (e) { return e.key; }).join(','), function () {
     var f = filtrarAtividadesColetivasPorEquipe(latestRawSheets['Participantes Ativ. Coletiva'], latestRawSheets['Resumo Atividade Coletiva'], eqs);

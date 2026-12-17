@@ -1513,7 +1513,7 @@ export function buscaAtivaCompute(fonte, equipes){
     pr.slice(1).forEach(function(r){
       var nome = String(r[iN]||"").trim();
       if(!nome || nome.indexOf("(sem lista nominal") === 0) return;
-      if(!filtroResp.ok(r)) return; // atividade com responsável fora da eMulti não conta
+      if(!filtroResp.ok(r)) return; // atividade sem profissional da eMulti (responsável ou secundário) não conta
       var d = parseBRDate(r[iD]);
       if(!d) return;
       var k = nome.toUpperCase();
@@ -1635,7 +1635,7 @@ export function montarSheetsCache(wb){
     //   atividade); se não existir, é acrescentada no fim.
     var nomeExib = displayListName(name);
     var resumoLigado = false;
-    // Atividade coletiva com responsável FORA da eMulti sai da lista (e dos cálculos).
+    // Atividade coletiva sem profissional da eMulti da linha (responsável ou secundário) sai da lista (e dos cálculos).
     if(nomeExib === "Participantes Ativ. Coletiva"){
       var filtroRespLista = criarFiltroResponsavelEmulti(headers);
       if(filtroRespLista.ativo) dataRows = dataRows.filter(function(r){ return filtroRespLista.ok(r); });
@@ -3982,7 +3982,7 @@ export function calcularAnalises(){
     pr.slice(1).forEach(function(r){
       var nome = String(r[iN]||"").trim();
       if(!nome || nome.indexOf("(sem lista nominal") === 0) return;
-      if(!filtroResp.ok(r)) return; // atividade com responsável fora da eMulti não conta
+      if(!filtroResp.ok(r)) return; // atividade sem profissional da eMulti (responsável ou secundário) não conta
       var d = parseBRDate(r[iD]);
       if(!d) return;
       var k = nome.toUpperCase();

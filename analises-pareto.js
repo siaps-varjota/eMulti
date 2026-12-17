@@ -95,7 +95,7 @@ function filtrarWbPorProfissional(wb, nomeProf) {
   var part = rows('Participantes Ativ. Coletiva'), partF = null;
   if (part && part.length) {
     var cols = colsProfPart(part[0]);
-    var filtroResp = criarFiltroResponsavelEmulti(part[0]); // responsável fora da eMulti: atividade excluída
+    var filtroResp = criarFiltroResponsavelEmulti(part[0]); // sem profissional da eMulti (responsável ou secundário): atividade excluída
     partF = [part[0]].concat(part.slice(1).filter(function (r) {
       return filtroResp.ok(r) && cols.some(function (ci) { return chaveProf(r[ci]) === alvo; });
     }));
