@@ -4,7 +4,7 @@
 // Cada seção "=== módulo: ... ===" corresponde a um arquivo original.
 // ======================================================================
 
-import { colPendencias, colUltimaAtualizacao, pessoasExcluidasPorPendencia, classificarDesempenho, monthShortLabel, CLASS_BANDS_M1, EQUIPES, OV_ICONS, PONTOS_POR_CLASSE, QUAD_LABELS, TOTAL_PROF_EMULTI_HEADER, profissionaisPorAtividade, avisarNomesProfissionaisSemMatch, addMonths, buildGauge, calcularJanelaPeriodo, calcularSerieTendencia, classificarM1, classificarM2, colIndex, colTotalProfEmulti, createMultiSelect, criarCalculadoraTotalProfEmulti, criarFiltroResponsavelEmulti, responsavelEhDaEmultiDaLinha, criarLigacaoAtividades, displayListName, ehProfissionalComparativoEmulti, equipeColIndex, linhaEntraNaEmulti, escapeHtml, estadoApp, filtrarLinhasPorEquipe, fmtBRDate, fmtDec, fmtInt, gaugeInterpretationHTML, gaugeLegendHTML, kpiPanelHTML, kpiPanelIcon, mesesDosQuadsSelecionadosUniao, nomeEhDaEmulti, normalizeText, ovIconHTML, ovLegendHTML, ovStatus, parseBRDate, pillHex, profissionaisRoster, quadShortLabel, sheetToRows, suffixedName, abaDaFonte, ultimoMesDosQuadsSelecionados, withinPeriod } from './nucleo.js';
+import { toInt, totalProfissionaisDaAtividade, colPendencias, colUltimaAtualizacao, pessoasExcluidasPorPendencia, classificarDesempenho, monthShortLabel, CLASS_BANDS_M1, EQUIPES, OV_ICONS, PONTOS_POR_CLASSE, QUAD_LABELS, TOTAL_PROF_EMULTI_HEADER, profissionaisPorAtividade, avisarNomesProfissionaisSemMatch, addMonths, buildGauge, calcularJanelaPeriodo, calcularSerieTendencia, classificarM1, classificarM2, colIndex, colTotalProfEmulti, createMultiSelect, criarCalculadoraTotalProfEmulti, criarFiltroResponsavelEmulti, responsavelEhDaEmultiDaLinha, criarLigacaoAtividades, displayListName, ehProfissionalComparativoEmulti, equipeColIndex, linhaEntraNaEmulti, escapeHtml, estadoApp, filtrarLinhasPorEquipe, fmtBRDate, fmtDec, fmtInt, gaugeInterpretationHTML, gaugeLegendHTML, kpiPanelHTML, kpiPanelIcon, mesesDosQuadsSelecionadosUniao, nomeEhDaEmulti, normalizeText, ovIconHTML, ovLegendHTML, ovStatus, parseBRDate, pillHex, profissionaisRoster, quadShortLabel, sheetToRows, suffixedName, abaDaFonte, ultimoMesDosQuadsSelecionados, withinPeriod } from './nucleo.js';
 import { equipeLabelFromRaw, unidadeEsfFromRaw, emultiKeyFromRaw, pdfComNumeracao, pdfLinhaProfissional, profissionalColIndex, slugifyFileName } from './listas.js';
 import { latestRawSheets, latestWb } from './app.js';
 
@@ -1658,6 +1658,7 @@ export function montarSheetsCache(wb){
       if(ligacao){
         var iTot = colTotalProfEmulti(headers);
         var acrescentar = iTot < 0;
+        var iTotGeral = colIndex(headers, "qtd_total_profissionais"), iEnvGeral = colIndex(headers, "qtd_profissionais_envolvidos");
         if(acrescentar){ headers = headers.concat([TOTAL_PROF_EMULTI_HEADER]); iTot = headers.length-1; }
         dataRows = dataRows.map(function(r){
           var nova = r.slice();
@@ -1667,6 +1668,12 @@ export function montarSheetsCache(wb){
           // Nomes dos profissionais da atividade, pro modal de Detalhes.
           var profs = ligacao.profissionais(r);
           if(profs !== undefined) profissionaisPorAtividade.set(nova, profs);
+          // Qtd de envolvidos / total: nunca menos que os profissionais nomeados em Participantes.
+          if(profs && profs.length){
+            var nEnvNomes = profs.filter(function(p){ return !p.responsavel; }).length;
+            if(iEnvGeral >= 0 && toInt(nova[iEnvGeral]) < nEnvNomes) nova[iEnvGeral] = nEnvNomes;
+            if(iTotGeral >= 0) nova[iTotGeral] = totalProfissionaisDaAtividade(nova, iTotGeral, iEnvGeral, profs);
+          }
           return nova;
         }).filter(function(r){
           // Atividade sem NENHUM profissional da eMulti (responsável fora da
