@@ -417,7 +417,7 @@ export function criarCalculadoraTotalProfEmulti(partHeader){
   return {
     disponivel: iReal >= 0 || podeVirtual,
     calcular: function(r){
-      // Responsável fora da eMulti: a atividade não conta na eMulti (total 0).
+      // Nenhum profissional da eMulti da linha (responsável ou secundário): não conta (total 0).
       if(!filtroResp.ok(r)) return 0;
       if(iReal >= 0 && String(r[iReal]===undefined||r[iReal]===null?"":r[iReal]).trim() !== "") return toInt(r[iReal]);
       var vistos = {}, n = 0;
@@ -654,7 +654,7 @@ function criarLigacaoAtividadesSemCache(partRows, racHeader, todasPartRows){
   var filtroRespLig = criarFiltroResponsavelEmulti(partHeader);
   function totalEmultiDaLinha(r){
     if(!contarPorNomes) return calc.calcular(r);
-    // Responsável fora da eMulti: atividade excluída (total 0).
+    // Nenhum profissional da eMulti da linha (responsável ou secundário): excluída (total 0).
     if(!filtroRespLig.ok(r)) return 0;
     var vistos = {}, n = 0;
     colsProfLig.forEach(function(ci){
@@ -775,8 +775,8 @@ export function calcularIndicadoresDoPeriodo(wb, periodo){
     console.warn('[Participantes Ativ. Coletiva] filtro de profissional eMulti desativado (roster PROFISSIONAIS vazio ou colunas "Responsavel Atividade"/"Profissional 1..5" não encontradas no cabeçalho) — contando todas as participações coletivas do período, sem checar profissional. cabeçalho real:', partHeader,
       '| iPProfCols='+JSON.stringify(iPProfCols), '| profissionaisRoster.length='+profissionaisRoster.length);
   }
-  // Só conta quando o RESPONSÁVEL pela atividade é da eMulti (responsável de fora da eMulti
-  // exclui a atividade, mesmo com profissional da eMulti entre os envolvidos).
+  // Conta quando algum profissional da atividade (responsável OU secundário) é da eMulti da
+  // linha. Ver criarFiltroResponsavelEmulti e expandirColetivasPorEmulti.
   var filtroRespM1 = criarFiltroResponsavelEmulti(partHeader);
   function linhaTemProfissionalEmulti(r){
     if(filtroRespM1.ativo) return filtroRespM1.ok(r);
@@ -1553,24 +1553,36 @@ export function nomeEhDaEmulti(nome){
   return !!nome && !!rosterNomesEmultiCache[normalizarNomeProf(nome)];
 }
 
-// REGRA: atividade coletiva só entra na eMulti (listas e cálculos de M1/M2) quando o
-// RESPONSÁVEL pela atividade é um profissional da eMulti (aba PROFISSIONAIS). Atividade
-// conduzida por responsável de fora da eMulti é excluída, mesmo que algum profissional
-// envolvido seja da eMulti. `ok(linha)` -> true se a linha pode entrar. Sem roster carregado
-// ou sem coluna de responsável o filtro fica inativo (ok sempre true), como os demais.
-// O responsável precisa ser da MESMA eMulti da linha (coluna "Equipe - Unidade"), não de qualquer
-// eMulti: uma coletiva da Pedreira lançada também na linha do Centro conta só na Pedreira, como no
-// SIAPS. Linha sem coluna de equipe, ou com equipe que não é eMulti conhecida, fica na regra antiga.
+// REGRA: atividade coletiva conta para CADA eMulti que tenha pelo menos um profissional seu na
+// ficha, seja como RESPONSÁVEL ou como profissional SECUNDÁRIO (Profissional 1..N), como na NT
+// 44/2026 ("CNS de CBO de eMulti registrado como profissional principal ou secundário"). Ex.:
+// responsável do Centro e secundário da Croatá -> conta no Centro e na Croatá. Na linha (coluna
+// "Equipe - Unidade"), a atividade entra quando algum dos profissionais é da eMulti DAQUELA linha
+// (aba PROFISSIONAIS). A planilha traz a ficha só na eMulti do responsável; a cópia para a eMulti
+// de cada secundário é feita em expandirColetivasPorEmulti, logo depois da leitura.
+// `ok(linha)` -> true se a linha pode entrar. Sem roster carregado ou sem coluna de responsável o
+// filtro fica inativo (ok sempre true), como os demais. Em aba sem colunas "Profissional N"
+// (Resumo Atividade Coletiva), só o responsável é conferido.
 export function criarFiltroResponsavelEmulti(headerRow){
   var iResp = colRespParticipantes(headerRow);
   var iEq = equipeColIndex(headerRow);
+  var cols = [iResp].concat(colsProfissionalNumeradas(headerRow)).filter(function(i){ return i >= 0; });
   var ativo = profissionaisRoster.length > 0 && iResp >= 0;
   return {
     ativo: ativo,
-    ok: function(r){ return !ativo || responsavelEhDaEmultiDaLinha(r[iResp], iEq >= 0 ? r[iEq] : null); }
+    ok: function(r){
+      if(!ativo) return true;
+      var eq = iEq >= 0 ? r[iEq] : null;
+      for(var k=0; k<cols.length; k++){
+        if(responsavelEhDaEmultiDaLinha(r[cols[k]], eq)) return true;
+      }
+      return false;
+    }
   };
 }
 
+// Profissional `nome` é da eMulti da linha (equipeCelula). Sem equipe na linha, ou com equipe que
+// não é eMulti conhecida, basta ser de qualquer eMulti.
 export function responsavelEhDaEmultiDaLinha(nome, equipeCelula){
   if(!nomeEhDaEmulti(nome)) return false;
   if(equipeCelula === null || equipeCelula === undefined) return true;
@@ -1608,6 +1620,100 @@ export function equipesDaEmultiDoProfissional(nome){
 }
 export function nomeEhDaEmultiSelecionada(nome){
   return nomeEhDaEmultiDasEquipes(nome, estadoApp.currentEquipes);
+}
+
+// A planilha grava cada atividade coletiva só na eMulti do RESPONSÁVEL (coluna "Equipe - Unidade").
+// Pela regra de criarFiltroResponsavelEmulti, ela também conta na eMulti de cada profissional
+// SECUNDÁRIO. Aqui cada linha de Participantes ganha uma cópia para cada outra eMulti que tenha
+// profissional seu na ficha (responsável ou Profissional 1..N), com a equipe trocada para essa
+// eMulti; a linha do Resumo Atividade Coletiva da mesma atividade é copiada junto, pra ligação
+// Resumo <-> Participantes continuar funcionando. Não copia se a eMulti já tem a mesma atividade
+// (mesmo dia, responsável, tipo e participante), então rodar duas vezes não duplica nada.
+// No "Geral" a cópia é a mesma atividade em outra equipe e cai na deduplicação de
+// filtrarAtividadesColetivasPorEquipe (conta uma vez só). Sem roster carregado, nada muda.
+// `abas` = objeto {nomeDaAba: matriz}; as duas abas de coletiva são trocadas no próprio objeto.
+export function expandirColetivasPorEmulti(abas){
+  var NP = "Participantes Ativ. Coletiva", NR = "Resumo Atividade Coletiva";
+  var part = abas && abas[NP];
+  if(!part || part.length < 2 || !profissionaisRoster.length) return abas;
+  var h = part[0];
+  var iEq = equipeColIndex(h), iResp = colRespParticipantes(h);
+  var iD = colIndex(h, "data"), iT = colIndex(h, "tipo_atividade"), iP = colIndex(h, "participante");
+  var iQ = colIndex(h, "qtd_participantes_atividade");
+  if(iEq < 0 || iResp < 0 || iD < 0) return abas;
+  var cols = [iResp].concat(colsProfissionalNumeradas(h)).filter(function(i){ return i >= 0; });
+  function txt(v){ return normalizeText(v === undefined || v === null ? "" : v).replace(/\s+/g, " ").trim(); }
+  function dk(v){ var d = parseBRDate(v); return d ? (d.getFullYear()+"-"+d.getMonth()+"-"+d.getDate()) : txt(v); }
+  function qk(v){ var n = parseInt(String(v === undefined || v === null ? "" : v).replace(/\D+/g, ""), 10); return isNaN(n) ? "" : String(n); }
+  function eqDaCelula(v){ var e = equipesDaUnidade(String(v === undefined || v === null ? "" : v)); return e.length ? e[0] : null; }
+  // Nome da eMulti como a planilha escreve (parte antes de " - Unidade"), ex.: "EMULTI CROATA DOS MARTINS".
+  var nomeEq = {};
+  function registraNome(v){
+    var e = eqDaCelula(v); if(!e || nomeEq[e.key]) return;
+    nomeEq[e.key] = String(v).split(" - ")[0].trim();
+  }
+  part.slice(1).forEach(function(r){ registraNome(r[iEq]); });
+  function nomeDaEquipe(eq){ return nomeEq[eq.key] || ("EMULTI " + eq.matchKeyword); }
+  function chaveAtiv(eqKey, r, iDd, iRr, iTt, q){ return [eqKey, dk(r[iDd]), normalizarNomeProf(r[iRr]), iTt >= 0 ? txt(r[iTt]) : "", q].join("|"); }
+
+  var presentes = {};
+  part.slice(1).forEach(function(r){
+    var e = eqDaCelula(r[iEq]); if(!e) return;
+    presentes[chaveAtiv(e.key, r, iD, iResp, iT, "") + "|" + (iP >= 0 ? txt(r[iP]) : "")] = true;
+  });
+  var novasPart = [], pedidosRac = {};
+  part.slice(1).forEach(function(r){
+    var eLinha = eqDaCelula(r[iEq]); if(!eLinha) return;
+    EQUIPES.forEach(function(eq){
+      if(eq.key === eLinha.key) return;
+      var tem = cols.some(function(i){ return nomeEhDaEmultiDasEquipes(r[i], [eq]); });
+      if(!tem) return;
+      var kp = chaveAtiv(eq.key, r, iD, iResp, iT, "") + "|" + (iP >= 0 ? txt(r[iP]) : "");
+      if(presentes[kp]) return;
+      presentes[kp] = true;
+      var nova = r.slice(); nova[iEq] = nomeDaEquipe(eq);
+      novasPart.push(nova);
+      var q = iQ >= 0 ? qk(r[iQ]) : "";
+      [chaveAtiv(eLinha.key, r, iD, iResp, iT, q), chaveAtiv(eLinha.key, r, iD, iResp, iT, "")].forEach(function(k){
+        (pedidosRac[k] = pedidosRac[k] || {})[eq.key] = eq;
+      });
+    });
+  });
+  if(!novasPart.length) return abas;
+  abas[NP] = part.concat(novasPart);
+
+  var rac = abas[NR];
+  if(rac && rac.length > 1){
+    var rh = rac[0];
+    var rE = equipeColIndex(rh), rR = colIndex(rh, "responsavel"), rD = colIndex(rh, "data");
+    var rT = colIndex(rh, "tipo_atividade"), rQ = colIndex(rh, "qtd_participantes");
+    if(rE >= 0 && rR >= 0 && rD >= 0){
+      var racPresentes = {};
+      rac.slice(1).forEach(function(r){
+        var e = eqDaCelula(r[rE]); if(!e) return;
+        racPresentes[chaveAtiv(e.key, r, rD, rR, rT, rQ >= 0 ? qk(r[rQ]) : "")] = true;
+      });
+      var novasRac = [];
+      rac.slice(1).forEach(function(r){
+        var e = eqDaCelula(r[rE]); if(!e) return;
+        var q = rQ >= 0 ? qk(r[rQ]) : "";
+        // Primeiro pela chave com o Nº de participantes (separa atividades do mesmo responsável no
+        // mesmo dia); sem coluna de quantidade, pela chave sem ela.
+        var alvos = pedidosRac[chaveAtiv(e.key, r, rD, rR, rT, q)] || (q ? null : pedidosRac[chaveAtiv(e.key, r, rD, rR, rT, "")]);
+        if(!alvos) return;
+        Object.keys(alvos).forEach(function(k){
+          var eq = alvos[k];
+          var kr = chaveAtiv(eq.key, r, rD, rR, rT, q);
+          if(racPresentes[kr]) return;
+          racPresentes[kr] = true;
+          var nova = r.slice(); nova[rE] = nomeDaEquipe(eq);
+          novasRac.push(nova);
+        });
+      });
+      if(novasRac.length) abas[NR] = rac.concat(novasRac);
+    }
+  }
+  return abas;
 }
 
 // Filtra as abas de atividade coletiva pela(s) eMulti selecionada(s): a atribuição é pela coluna
@@ -2180,10 +2286,10 @@ export var NOTAS_METODOLOGICAS = [
   "Cálculo feito pelo próprio painel, direto dos dados brutos extraídos do e-SUS PEC (Atendimentos + Registro Tardio + Atividade Coletiva + Reuniões) para esta equipe/EMULTI, seguindo as fórmulas das Notas Metodológicas M1 (NT 43/2026-CGIAD/DEAPS/SAPS/MS) e M2 (NT 44/2026-CGIAD/DEAPS/SAPS/MS), na janela dos últimos 4 meses (ver 'Período' no topo da página) — não um quadrimestre fixo do calendário.",
   "M1 usa NOME da pessoa (a nota oficial usa CPF/CNS) — pessoas diferentes com o mesmo nome seriam contadas como se fossem uma só.",
   "Atendimento individual (M1) só conta quando o profissional responsável (coluna 'profissional' da aba Atendimentos) está cadastrado na aba PROFISSIONAIS como sendo da eMulti — atendimentos de profissionais de fora da eMulti não entram no numerador.",
-  "Participação coletiva (M1) só conta quando o RESPONSÁVEL pela atividade (coluna do Responsável da aba Participantes Ativ. Coletiva — identificada pelo nome do cabeçalho ou, se não encontrada por nome, pela 4ª coluna da tabela) está cadastrado na aba PROFISSIONAIS como sendo da eMulti — participações em atividades cujo responsável é de fora da eMulti (mesmo com profissional da eMulti entre os envolvidos) ficam fora da lista e do numerador.",
+  "Participação coletiva (M1) conta para cada eMulti que tenha profissional seu na atividade, como RESPONSÁVEL ou como profissional SECUNDÁRIO (colunas Responsável e Profissional 1..N da aba Participantes Ativ. Coletiva, conferidas na aba PROFISSIONAIS). Ex.: responsável do Centro e secundário da Croatá: conta no Centro e na Croatá. A planilha traz a atividade só na eMulti do responsável; o painel copia a atividade para a eMulti de cada secundário. No 'Geral' ela conta uma vez só. Atividade sem nenhum profissional da eMulti fica fora da lista e do numerador.",
   "M2 oficial soma 3 componentes: atendimentos individuais compartilhados, atividades coletivas compartilhadas e compartilhamento de cuidado (PEC). Esta extração só consegue aproximar as parcelas de 'atividades coletivas' e 'reuniões'. Regra de ação compartilhada aplicada: pelo menos 1 profissional identificado (CNS/CPF) da eMulti — seja como responsável ou como profissional envolvido, não precisa ser especificamente o responsável — e 2 ou mais profissionais distintos no total; compartilhamentos com eSB ou com qualquer profissional da APS contam igual, desde que identificados. Ainda não é possível checar CBO/CNS propriamente ditos (só o cadastro da aba PROFISSIONAIS), nem aplicar a regra de descartar ação específica duplicada quando a mesma pessoa/grupo também teve ação compartilhada registrada no mesmo dia.",
   "Atendimentos individuais compartilhados NÃO são medidos aqui: a lista de Atendimentos não traz os profissionais secundários nem o horário simultâneo, e atendimento da mesma pessoa no mesmo dia por profissionais diferentes não comprova atendimento conjunto. Por isso todos os atendimentos individuais entram no denominador do M2 como específicos e nenhum entra no numerador. O compartilhamento de cuidado (PEC) NÃO entra aqui (não há aba equivalente) — por isso o M2 calculado tende a ficar ABAIXO do valor oficial. O denominador do M2 é o TOTAL de ações da eMulti no período: atendimentos individuais (todos contados como específicos) + atividades coletivas (todas, específicas e compartilhadas, incluindo reuniões) — sem contar solicitações de compartilhamento de cuidado no PEC, pelo mesmo motivo.",
-  "Atividade Coletiva só entra aqui quando o responsável é da eMulti (responsável de fora da eMulti exclui a atividade da lista e do cálculo) e só conta como 'compartilhada' quando tem 2 ou mais profissionais no total ('Qtd total de profissionais') — sem restrição de tipo de atividade, EXCETO reuniões (tipo 'Reunião de equipe' etc.): essas só contam quando o tema é 'Discussão de caso / Projeto terapêutico singular'; se a aba não trouxer coluna de temas, a reunião não entra no numerador.",
+  "Atividade Coletiva entra na eMulti quando ela tem profissional seu na atividade, como responsável ou como secundário (atividade sem ninguém da eMulti sai da lista e do cálculo), e só conta como 'compartilhada' quando tem 2 ou mais profissionais no total ('Qtd total de profissionais') — sem restrição de tipo de atividade, EXCETO reuniões (tipo 'Reunião de equipe' etc.): essas só contam quando o tema é 'Discussão de caso / Projeto terapêutico singular'; se a aba não trouxer coluna de temas, a reunião não entra no numerador.",
   "Reuniões (Resumo Reuniões) só contam pra M2 quando o 'Tipo' é Reunião de Equipe, Reunião com outras equipes de saúde ou Reunião intersetorial/Conselho local de saúde/Controle social (códigos 01-03) E têm 2+ participantes E o tema 'Discussão de caso / Projeto terapêutico singular' marcado na coluna 'Temas da reunião' (a célula pode ter vários temas). Reuniões que não batem essas condições aparecem no total de reuniões, mas não entram como 'compartilhadas'. Se a coluna de temas não existir na aba, NENHUMA reunião entra no numerador (o tema não pode ser confirmado). O total anual 'TOTAL RELATÓRIO AC', quando maior que a contagem detalhada, é um número fechado do relatório e não pode ser filtrado por tema.",
   "'Desempenho quadrimestral' usa a fórmula oficial da Nota Final do Componente III (Qualidade) para eMulti — NT 8/2026-DEAPS/SAPS/MS, Quadro 4: Nota final = pontos M1 × 6 + pontos M2 × 4 (pontos por classificação: Regular=0,25, Suficiente=0,5, Bom=0,75, Ótimo=1), classificada conforme o Quadro 6 da mesma nota: Regular ≤ 2,5, Suficiente > 2,5 e < 5, Bom ≥ 5 e ≤ 7,5, Ótimo > 7,5. O que NÃO é oficial aqui é o DADO de entrada: o M1 e o M2 usados nessa conta são os calculados por este painel a partir dos dados brutos (ver notas acima), não os valores publicados pelo Siaps — por isso o resultado exibido é uma aproximação do Componente III oficial, não o valor de cofinanciamento em si.",
   "Abandono consumado: o paciente precisa ter pelo menos 2 consultas. O painel calcula a mediana histórica do intervalo entre a 1ª e a 2ª consulta dos pacientes analisados e mede os dias desde a última consulta de cada paciente. Quando esse intervalo é maior que 3 vezes a mediana histórica, o paciente é classificado como abandono consumado.",
