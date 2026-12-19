@@ -723,7 +723,7 @@ function htmlProfissionais(eqs, porEq) {
   if (!blocos) return '<p class="ge-vazio">Nenhum profissional com produção nas eMultis escolhidas.</p>';
   return blocos + '<p class="ge-nota">Cada profissional é calculado só com as ações registradas por ele (mesma metodologia da tabela "Nota obtida por profissional", na aba Análises). '
     + 'Por mês = janela de 4 meses até ' + monthShortLabel(ultimoMesQuad()) + ' ÷ 4. Barra: verde = na média dos profissionais da equipe ou acima; âmbar = 60% a 99% da média; vermelho = abaixo de 60%. O traço marca essa média (calculada só com quem é da eMulti). '
-    + 'Uma ação compartilhada conta para cada profissional que participou dela, por isso a soma dos profissionais passa do total da equipe e a média deles é maior que a da barra de cima. * Profissional de outra eMulti que participou de atividades desta.</p>';
+    + 'Uma ação compartilhada conta para cada profissional que participou dela, por isso a soma dos profissionais passa do total da equipe e a média deles é maior que a da barra de cima. * Profissional de outra eMulti com produção registrada nesta (coletiva ou reunião só conta para ele quando é o responsável).</p>';
 }
 
 // =====================================================================

@@ -14,6 +14,7 @@ import {
   filtrarAtividadesColetivasPorEquipe, suffixedName, monthShortLabel,
   sheetToRows, colIndex, colRespParticipantes, normalizeText, normalizarNomeProf, nomeEhDaEmulti,
   criarLigacaoAtividades, criarFiltroResponsavelEmulti, parseBRDate, nomeEhDaEmultiDasEquipes,
+  equipeColIndex, equipesDaUnidade,
   equipesDaEmultiDoProfissional, limparNomeResponsavel, isMesFuturo,
   colPendencias, pessoasExcluidasPorPendencia, filtrarLinhasPorPendencia
 } from './nucleo.js';
@@ -82,6 +83,13 @@ function chaveProf(nome) { return normalizarNomeProf(nome); }
 //  - TOTAL RELATÓRIO AC: zerado (é total da equipe, não dá para atribuir a um profissional).
 function filtrarWbPorProfissional(wb, nomeProf) {
   var alvo = chaveProf(nomeProf);
+  // eMulti da linha (coluna "Equipe - Unidade"); sem coluna ou sem eMulti conhecida nela, vale a
+  // equipe ativa do cálculo (comEquipe/comEquipes).
+  function profEhDaEmultiDaLinha(equipeCelula) {
+    var eqs = equipeCelula !== null && equipeCelula !== undefined ? equipesDaUnidade(equipeCelula) : [];
+    if (!eqs.length) eqs = estadoApp.currentEquipes || [];
+    return nomeEhDaEmultiDasEquipes(nomeProf, eqs);
+  }
   var out = { SheetNames: wb.SheetNames.slice(), Sheets: {} };
   Object.keys(wb.Sheets).forEach(function (k) { out.Sheets[k] = wb.Sheets[k]; });
   function rows(base) { var ws = out.Sheets[suffixedName(base)]; return ws ? sheetToRows(ws) : null; }
@@ -94,10 +102,17 @@ function filtrarWbPorProfissional(wb, nomeProf) {
   }
   var part = rows('Participantes Ativ. Coletiva'), partF = null;
   if (part && part.length) {
-    var cols = colsProfPart(part[0]);
-    var filtroResp = criarFiltroResponsavelEmulti(part[0]); // responsável fora da eMulti: atividade excluída
+    var iRespP = colRespParticipantes(part[0]);
+    var colsSec = colsProfPart(part[0]).filter(function (ci) { return ci !== iRespP; });
+    var iEqP = equipeColIndex(part[0]);
+    var filtroResp = criarFiltroResponsavelEmulti(part[0]); // responsável fora da eMulti da linha: atividade excluída
     partF = [part[0]].concat(part.slice(1).filter(function (r) {
-      return filtroResp.ok(r) && cols.some(function (ci) { return chaveProf(r[ci]) === alvo; });
+      if (!filtroResp.ok(r)) return false;
+      if (iRespP >= 0 && chaveProf(r[iRespP]) === alvo) return true;
+      // Como secundário, só conta se ele é da eMulti da linha: a coletiva é da eMulti do
+      // responsável, e um profissional de outra eMulti que só participou não leva crédito por ela.
+      return colsSec.some(function (ci) { return chaveProf(r[ci]) === alvo; })
+        && profEhDaEmultiDaLinha(iEqP >= 0 ? r[iEqP] : null);
     }));
     set('Participantes Ativ. Coletiva', partF);
   }
@@ -108,10 +123,17 @@ function filtrarWbPorProfissional(wb, nomeProf) {
   }
   var rr = rows('Resumo Reuniões');
   if (rr && rr.length) {
-    var colsRr = [];
-    rr[0].forEach(function (h, i) { var t = normalizeText(h); if (t.indexOf('PROFISSIONAL') >= 0 || t.indexOf('RESPONSAVEL') >= 0) colsRr.push(i); });
+    var colsRr = [], colsRrResp = [];
+    rr[0].forEach(function (h, i) {
+      var t = normalizeText(h);
+      if (t.indexOf('RESPONSAVEL') >= 0) { colsRr.push(i); colsRrResp.push(i); }
+      else if (t.indexOf('PROFISSIONAL') >= 0) colsRr.push(i);
+    });
+    var iEqRr = equipeColIndex(rr[0]);
     set('Resumo Reuniões', [rr[0]].concat(rr.slice(1).filter(function (r) {
-      return colsRr.some(function (ci) { return chaveProf(r[ci]) === alvo; });
+      // Mesma regra das coletivas: de outra eMulti, só conta a reunião em que ele é o responsável.
+      var cols = profEhDaEmultiDaLinha(iEqRr >= 0 ? r[iEqRr] : null) ? colsRr : colsRrResp;
+      return cols.some(function (ci) { return chaveProf(r[ci]) === alvo; });
     })));
   }
   var ac = rows('TOTAL RELATÓRIO AC');
@@ -355,7 +377,8 @@ function preencherProfissionais(resultados) {
   setTimeout(passo, 0);
 }
 
-var LEGENDA_FORA = 'Entre parênteses, ao lado do nome: profissional que <b>não é desta eMulti</b> (não está cadastrado nela na aba PROFISSIONAIS) e aparece por atividades coletivas compartilhadas — '
+var LEGENDA_FORA = 'Atividade coletiva e reunião contam só para a eMulti do <b>responsável</b>: o profissional de outra eMulti que apenas participou (secundário) não leva crédito por elas nesta tabela. '
+  + 'Entre parênteses, ao lado do nome: profissional que <b>não é desta eMulti</b> (não está cadastrado nela na aba PROFISSIONAIS) e ainda tem produção registrada nela — '
   + 'quantidade de atividades coletivas, de atendimentos coletivos (participações registradas) e de pessoas atendidas nelas, no quadrimestre do bloco.';
 
 // Atividades coletivas, atendimentos coletivos (linhas de participante) e pessoas distintas do
