@@ -1357,7 +1357,9 @@ var RE_AVISO_SEM_VINCULO = /\s*\(\s*respons[aá]vel\s+sem\s+v[ií]nculo[^)]*\)\s
 // Nome curto do profissional (1º nome + último sobrenome) para gráficos e chips. Quem é chamado
 // por outro nome tem a forma preferida aqui (chave = nome completo normalizado, ver normalizarNomeProf).
 var NOME_CURTO_PREFERIDO = {
-  'MARIA EVELINE PONTES MONTE': 'Eveline Monte'
+  'MARIA EVELINE PONTES MONTE': 'Eveline Monte',
+  'JOSE LUCAS CAETANO OLIVEIRA': 'Lucas Oliveira',
+  'FRANCISCA TEREZINHA ARAUJO': 'Terezinha Araújo'
 };
 export function nomeCurtoProf(nome){
   var limpo = limparNomeResponsavel(nome);
