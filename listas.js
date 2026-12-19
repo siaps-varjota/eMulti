@@ -568,6 +568,7 @@ export function registrosCorrigiveisNoPrazo(agora){
   var ac = estadoApp.latestSheets && estadoApp.latestSheets[suffixedName("Resumo Atividade Coletiva")];
   if(ac && ac.rows){
     var iD = colIndex(ac.headers, "data"), iT = colIndex(ac.headers, "tipo_atividade"), iR = colIndex(ac.headers, "responsavel");
+    var iId = colIndexIdAtividadeExato(ac.headers);
     ac.rows.forEach(function(r){
       var sit = situacaoPrazo(lerDataHoraRegistro(r[iD]), agora);
       if(!sit) return;
@@ -576,7 +577,7 @@ export function registrosCorrigiveisNoPrazo(agora){
       var motivo = c.motivo === 'reuniaosemtema' ? 'Reunião sem o tema Discussão de Caso/PTS: se houve discussão de caso, marque o tema'
         : c.motivo === 'sememulti' ? 'Nenhum profissional da eMulti registrado: confira o cadastro'
         : 'Só 1 profissional registrado: se houve outro, registre como secundário (CNS diferente)';
-      itens.push({fonte: 'Atividade coletiva', data: txt(r, iD), tipo: txt(r, iT), resp: txt(r, iR), motivo: motivo, sit: sit});
+      itens.push({fonte: 'Atividade coletiva', lista: 'Resumo Atividade Coletiva', id: txt(r, iId), data: txt(r, iD), tipo: txt(r, iT), resp: txt(r, iR), motivo: motivo, sit: sit});
     });
   }
   var rr = estadoApp.latestSheets && estadoApp.latestSheets[suffixedName("Resumo Reuniões")];
@@ -590,7 +591,7 @@ export function registrosCorrigiveisNoPrazo(agora){
       if(!semTema && !umSo) return;
       var motivo = semTema ? 'Reunião sem o tema Discussão de Caso/PTS: se houve discussão de caso, marque o tema'
         : 'Só 1 participante registrado: se houve outro profissional, registre como secundário (CNS diferente)';
-      itens.push({fonte: 'Reunião', data: txt(r, jD), tipo: txt(r, jT), resp: txt(r, jR), motivo: motivo, sit: sit});
+      itens.push({fonte: 'Reunião', lista: 'Resumo Reuniões', id: '', data: txt(r, jD), tipo: txt(r, jT), resp: txt(r, jR), motivo: motivo, sit: sit});
     });
   }
   return itens;
@@ -1493,7 +1494,7 @@ function construirModeloLista(name, cached, anterior, stateKey){
       // Participantes Ativ. Coletiva e Resumo Atividade Coletiva: o olho de Detalhes fica dentro do selo (sem coluna "Ações").
       c.push('<td>'+acaoM2BadgeHTML(classificacao, detalhesIconeBtnHTML(name, rowIdx))+'</td>'); t.push(classificacao.label);
     }
-    return {c:c, t:t, s:undefined, ua:{antes:!!r.atendAntesUA, depois:!!r.atendDepoisUA},
+    return {c:c, t:t, r:r, s:undefined, ua:{antes:!!r.atendAntesUA, depois:!!r.atendDepoisUA},
             sec: temAcaoM2 ? secundariosDaLinhaLista(name, cached.headers, r) : null,
             envolvidosPdf: ehListaResumoAtividadeColetiva(name) ? envolvidosComEquipeTexto(r) : null};
   });
@@ -1894,7 +1895,7 @@ export function renderListsSection(containerId, names){
     var visiveis = m.view.slice(ini, fim);
     var nCols = card.querySelectorAll('thead th').length || 1;
     tbody.innerHTML = visiveis.length
-      ? visiveis.map(function(row){ return '<tr>'+row.c.join('')+'</tr>'; }).join('')
+      ? visiveis.map(function(row){ return (row.destaque ? '<tr class="linha-destaque">' : '<tr>')+row.c.join('')+'</tr>'; }).join('')
       : '<tr><td colspan="'+nCols+'" class="footnote" style="padding:14px 12px;">Nenhuma linha encontrada com esse filtro.</td></tr>';
     if(pagerEl){
       pagerEl.innerHTML = total <= LISTA_POR_PAGINA ? '' : ''
@@ -2142,6 +2143,7 @@ export function renderListsSection(containerId, names){
     });
     monthMs.setOptions(opts);
     monthMs.setSelected(listMonthFilters[key]);
+    container._msInstance = monthMs;
     applyFilters(container.closest('.list-card'));
   });
 
@@ -2414,6 +2416,62 @@ export function renderListsSection(containerId, names){
   el.querySelectorAll('.list-card').forEach(function(card){
     if(card.querySelector('tbody')) paginarLista(card);
   });
+
+  // Aviso de prazo ("Ver no M2"): abre a lista do registro, limpa os filtros dela se a linha
+  // estiver escondida, vai para a página certa e destaca (circula) a linha. Devolve quantas achou.
+  el._mostrarRegistros = function(nomeBase, itens){
+    var nome = names.filter(function(n){ return displayListName(n) === nomeBase; })[0];
+    var card = nome ? el.querySelector('.list-card[data-list-card="'+cssEscapeAttr(nome)+'"]') : null;
+    var m = card ? listModel[card.getAttribute('data-state-key')] : null;
+    var cached = nome ? fonteListas()[nome] : null;
+    if(!card || !m || !cached) return 0;
+    listActiveTab[containerId] = nome;
+    aplicarAbaAtiva();
+    var h = cached.headers;
+    var iD = colIndex(h, "data"), iR = colIndex(h, "responsavel"), iId = colIndexIdAtividadeExato(h);
+    var iT = colIndex(h, nomeBase === 'Resumo Reuniões' ? "tipo_reuniao" : "tipo_atividade");
+    function cel(r, i){ return i < 0 ? '' : String(r[i] === undefined || r[i] === null ? '' : r[i]).trim(); }
+    function bate(row){
+      return itens.some(function(it){
+        if(it.id && iId >= 0) return cel(row.r, iId) === it.id;
+        return cel(row.r, iD) === it.data && cel(row.r, iT) === it.tipo && cel(row.r, iR) === it.resp;
+      });
+    }
+    var achadas = 0;
+    m.rows.forEach(function(row){ row.destaque = !!(row.r && bate(row)); if(row.destaque) achadas++; });
+    if(!achadas){ paginarLista(card); return 0; }
+    if(!m.view.some(function(row){ return row.destaque; })){
+      // A linha está escondida pelos filtros da lista: volta a lista para "tudo".
+      var busca = card.querySelector('.list-search'); if(busca) busca.value = '';
+      var sk = card.getAttribute('data-state-key');
+      listMonthFilters[sk] = [];
+      card.querySelectorAll('.filter-val-ms').forEach(function(w){ if(w._msInstance) w._msInstance.setSelected([], true); });
+      var mesMs = card.querySelector('[data-month-filter]'); if(mesMs && mesMs._msInstance) mesMs._msInstance.setSelected([], true);
+      if(listEquipePill[sk]){
+        listEquipePill[sk] = '';
+        card.querySelectorAll('[data-equipe-pill]').forEach(function(p){
+          var on = p.getAttribute('data-equipe-pill') === '';
+          p.classList.toggle('active', on); p.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+      }
+      applyFilters(card);
+    }
+    var pos = -1;
+    m.view.some(function(row, i){ if(row.destaque){ pos = i; return true; } return false; });
+    if(pos >= 0) listaPagina[nome] = Math.floor(pos / LISTA_POR_PAGINA) + 1;
+    paginarLista(card);
+    var tr = card.querySelector('tr.linha-destaque');
+    if(tr) setTimeout(function(){ tr.scrollIntoView({behavior: 'smooth', block: 'center'}); }, 60);
+    return achadas;
+  };
+}
+
+function cssEscapeAttr(v){ return String(v).replace(/["\\]/g, '\\$&'); }
+
+// Usado pelo aviso de prazo (aviso-prazo.js): destaca na lista do M2 os registros do aviso.
+export function mostrarRegistrosNaLista(containerId, nomeBase, itens){
+  var el = document.getElementById(containerId);
+  return (el && typeof el._mostrarRegistros === 'function') ? el._mostrarRegistros(nomeBase, itens) : 0;
 }
 
 // ===== módulo: js/pdf/pdf-divergencia.js =====
