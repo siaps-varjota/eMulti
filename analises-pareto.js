@@ -14,7 +14,7 @@ import {
   filtrarAtividadesColetivasPorEquipe, suffixedName, monthShortLabel,
   sheetToRows, colIndex, colRespParticipantes, normalizeText, normalizarNomeProf, nomeEhDaEmulti,
   criarLigacaoAtividades, criarFiltroResponsavelEmulti, parseBRDate, nomeEhDaEmultiDasEquipes,
-  equipeColIndex, equipesDaUnidade,
+  equipeColIndex, equipesDaUnidade, nomeCurtoProf,
   equipesDaEmultiDoProfissional, limparNomeResponsavel, isMesFuturo,
   colPendencias, pessoasExcluidasPorPendencia, filtrarLinhasPorPendencia
 } from './nucleo.js';
@@ -687,10 +687,7 @@ function destruirGraficosProf() {
   (estado.chartsProf || []).forEach(function (c) { try { c.destroy(); } catch (e) { /* ignore */ } });
   estado.chartsProf = [];
 }
-function nomeCurto(nome) {
-  var p = String(nome).trim().split(/\s+/);
-  return p.length > 1 ? p[0] + ' ' + p[p.length - 1] : p[0];
-}
+function nomeCurto(nome) { return nomeCurtoProf(nome); }
 function dadosParetoProf(ind) {
   var por = {};
   gruposVisiveis(estado.profGrupos || []).forEach(function (g) {

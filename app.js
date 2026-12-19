@@ -47,6 +47,24 @@ function montarListasPendentes(aba){
   f();
 }
 
+// Sem a data da aba _ATUALIZACAO (B1), o topo mostra a data do registro mais recente da planilha
+// (Atendimentos e Participantes Ativ. Coletiva), sem contar datas futuras.
+function dataMaisRecenteDosDados(){
+  var hoje = new Date(), max = null;
+  [['Atendimentos', 'data_hora'], ['Participantes Ativ. Coletiva', 'data']].forEach(function(cfg){
+    var ws = latestRawSheets && latestRawSheets[cfg[0]];
+    var rows = ws ? sheetToRows(ws) : [];
+    if(rows.length < 2) return;
+    var iD = colIndex(rows[0], cfg[1]);
+    if(iD < 0) return;
+    for(var i = 1; i < rows.length; i++){
+      var d = parseBRDate(rows[i][iD]);
+      if(d && d <= hoje && (!max || d > max)) max = d;
+    }
+  });
+  return max ? fmtBRDate(max) : '';
+}
+
 function renderDashboardInterno(record, serieTendencia, performanceProfissionais, analisesData){
   serieTendencia = serieTendencia || [];
   // Ao reabrir uma leitura antiga do histórico (sem recalcular a partir
@@ -64,7 +82,8 @@ function renderDashboardInterno(record, serieTendencia, performanceProfissionais
     : '';
   document.getElementById('topUpdated').textContent = record.error
     ? 'Falha na última leitura'
-    : (estadoApp.atualizacaoDados ? 'Atualizado em ' + estadoApp.atualizacaoDados : '');
+    : (estadoApp.atualizacaoDados ? 'Atualizado em ' + estadoApp.atualizacaoDados
+      : (function(d){ return d ? 'Dados até ' + d : ''; })(dataMaisRecenteDosDados()));
 
   if(record.error){
     document.getElementById('gaugeRow').innerHTML =
