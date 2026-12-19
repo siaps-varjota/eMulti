@@ -1354,6 +1354,18 @@ export function normalizarNomeProf(s){
 //   é da eMulti DAQUELA linha; ele continua valendo como eMulti se estiver no cadastro de
 //   QUALQUER equipe, e a atividade conta para cada eMulti que tenha um profissional seu nela.
 var RE_AVISO_SEM_VINCULO = /\s*\(\s*respons[aá]vel\s+sem\s+v[ií]nculo[^)]*\)\s*/gi;
+// Nome curto do profissional (1º nome + último sobrenome) para gráficos e chips. Quem é chamado
+// por outro nome tem a forma preferida aqui (chave = nome completo normalizado, ver normalizarNomeProf).
+var NOME_CURTO_PREFERIDO = {
+  'MARIA EVELINE PONTES MONTE': 'Eveline Monte'
+};
+export function nomeCurtoProf(nome){
+  var limpo = limparNomeResponsavel(nome);
+  var pref = NOME_CURTO_PREFERIDO[normalizarNomeProf(limpo)];
+  if(pref) return pref;
+  var p = limpo.split(/\s+/);
+  return p.length > 1 ? p[0] + ' ' + p[p.length - 1] : p[0];
+}
 export function limparNomeResponsavel(nome){
   return String(nome===undefined||nome===null ? "" : nome).replace(RE_AVISO_SEM_VINCULO, " ").replace(/\s+/g," ").trim();
 }

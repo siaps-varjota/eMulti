@@ -17,7 +17,7 @@ import {
   filtrarLinhasPorEquipe, filtrarAtividadesColetivasPorEquipe, criarFiltroResponsavelEmulti,
   profissionaisRoster, normalizeText, escapeHtml, createMultiSelect, monthShortLabel,
   classificarM1, classificarM2, normalizarNomeProf, nomeEhDaEmultiDasEquipes,
-  nomeEhDaEmulti, calcularJanelaPeriodo, limparNomeResponsavel,
+  nomeEhDaEmulti, calcularJanelaPeriodo, limparNomeResponsavel, nomeCurtoProf,
   calcularIndicadoresDoPeriodo, suffixedName, colRespParticipantes, temaEhDiscussaoCasoPts
 } from './nucleo.js';
 import { classificarAcaoM2Atividade } from './listas.js';
@@ -53,7 +53,7 @@ function sinal(v, d) { return (v > 0 ? '+' : v < 0 ? '−' : '') + fmt(Math.abs(
 function dia(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
 function hoje() { return dia(new Date()); }
 function brData(d) { return ('0' + d.getDate()).slice(-2) + '/' + ('0' + (d.getMonth() + 1)).slice(-2); }
-function nomeCurto(n) { var p = String(n).trim().split(/\s+/); return p.length > 1 ? p[0] + ' ' + p[p.length - 1] : p[0]; }
+function nomeCurto(n) { return nomeCurtoProf(n); }
 
 // ---------------------------------------------------------------------
 // Acesso: só categoria Coordenação
