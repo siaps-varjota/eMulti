@@ -1526,10 +1526,24 @@ export function fetchAtualizacaoSafe(){
   return fetchSheetCsv(ATUALIZACAO_SHEET_NAME)
     .then(function(csvText){
       var rows = parseCsv(csvText);
-      // B1 = 1ª linha, 2ª coluna.
-      estadoApp.atualizacaoDados = formatarAtualizacao(rows.length && rows[0].length > 1 ? rows[0][1] : '');
+      // B1 (1ª linha, 2ª coluna) é o lugar padrão; se estiver vazia, usa a 1ª célula da aba
+      // que tenha uma data (dd/mm/aaaa ou aaaa-mm-dd), seja qual for a posição.
+      var valor = rows.length && rows[0].length > 1 ? String(rows[0][1] || '').trim() : '';
+      if(!valor){
+        var reData = /(\d{1,2}\/\d{1,2}\/\d{4}|\d{4}-\d{1,2}-\d{1,2})/;
+        for(var i = 0; i < rows.length && !valor; i++){
+          for(var j = 0; j < rows[i].length; j++){
+            var c = String(rows[i][j] || '').trim();
+            if(reData.test(c)){ valor = c.slice(c.search(reData)); break; }
+          }
+        }
+      }
+      estadoApp.atualizacaoDados = formatarAtualizacao(valor);
     })
-    .catch(function(){ estadoApp.atualizacaoDados = ''; });
+    .catch(function(err){
+      estadoApp.atualizacaoDados = '';
+      try{ console.warn('[painel] não consegui ler a aba _ATUALIZACAO:', err && err.message || err); }catch(e){}
+    });
 }
 
 // ---------- Cadastro de Profissionais (aba "PROFISSIONAIS") ----------
