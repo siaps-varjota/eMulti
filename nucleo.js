@@ -1359,7 +1359,8 @@ var RE_AVISO_SEM_VINCULO = /\s*\(\s*respons[aá]vel\s+sem\s+v[ií]nculo[^)]*\)\s
 var NOME_CURTO_PREFERIDO = {
   'MARIA EVELINE PONTES MONTE': 'Eveline Monte',
   'JOSE LUCAS CAETANO OLIVEIRA': 'Lucas Oliveira',
-  'FRANCISCA TEREZINHA ARAUJO': 'Terezinha Araújo'
+  'FRANCISCA TEREZINHA ARAUJO': 'Terezinha Araújo',
+  'ANNA MAEVILLY LIRA LOPES MARTINS': 'Anna Maevilly'
 };
 export function nomeCurtoProf(nome){
   var limpo = limparNomeResponsavel(nome);
